@@ -1,0 +1,57 @@
+{
+  "stage": {
+    "modelUrl": null,
+    "position": [0, 0, -0.8],
+    "rotation": [0, 0, 0],
+    "scale": [1, 1, 1],
+    "autoGround": true,
+    "castShadow": true,
+    "receiveShadow": true,
+    "envMapUrl": null,
+    "envIntensity": 0.65,
+    "backgroundColor": "#0d1620",
+    "fogColor": "#0e1924",
+    "fogDensity": 0.06
+  },
+  "lighting": {
+    "ambientColor": "#9ab8d4",
+    "ambientIntensity": 0.55,
+    "hemiSky": "#6ea8c8",
+    "hemiGround": "#241d26",
+    "hemiIntensity": 0.55,
+    "keyColor": "#ffe6cc",
+    "keyIntensity": 1.65,
+    "keyPos": [-1.2, 1.8, 1.5],
+    "rimWarmColor": "#ff9e58",
+    "rimWarmIntensity": 0.85,
+    "rimWarmPos": [1.3, 1.1, -0.6],
+    "rimCoolColor": "#58c4e8",
+    "rimCoolIntensity": 0.75,
+    "rimCoolPos": [-1.4, 1.2, -0.5]
+  },
+  "camera": {
+    "fov": 28,
+    "viewH": 0.68,
+    "viewY": 0.65,
+    "parallaxX": 0.035,
+    "parallaxY": 0.020
+  },
+  "glass": {
+    "rainIntensity": 0.65,
+    "rainSpeed": 1.0,
+    "refractStrength": 0.045,
+    "baseFog": 0.55,
+    "breathMistStrength": 0.55,
+    "dofStart": 0.55,
+    "dofEnd": 2.6,
+    "dofStrength": 0.35
+  },
+  "audio": {
+    "enabled": false,
+    "volume": 0.45
+  },
+  "character": {
+    "modelUrl": null,
+    "credit": ""
+  }
+}

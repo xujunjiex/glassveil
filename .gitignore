@@ -1,0 +1,11 @@
+# 本地角色模型通常有各自的 VRM 许可，不随仓库分发。
+assets/character/*
+!assets/character/README.md
+assets/feiyu/feiyuke.vrm
+
+# 本地临时文件
+_local/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

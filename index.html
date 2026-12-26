@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>GlassVeil · 雾幕玻璃雨夜</title>
+<meta name="description" content="GlassVeil 雾幕玻璃：可触摸的互动雨夜玻璃壁纸，支持 glTF/GLB 场景与可选 VRM 角色。">
+<meta property="og:title" content="GlassVeil · 雾幕玻璃雨夜">
+<meta property="og:description" content="擦开雨雾，换上你的场景。可换景的互动雨夜玻璃壁纸。">
+<meta property="og:type" content="website">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0d1620; overscroll-behavior: none; }
+  body { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+  #wp-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    outline: none; touch-action: none; cursor: default;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  #credit {
+    position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom));
+    color: #e6efee; opacity: .28; pointer-events: none; z-index: 5;
+    font-size: 11px; line-height: 1.4; letter-spacing: .02em;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .65);
+  }
+  #err {
+    position: fixed; inset: 0; z-index: 30; display: grid; place-items: center;
+    padding: 28px; text-align: center; color: #e9f1f5;
+    font-size: 14px; line-height: 1.7; background: rgba(6, 11, 17, .86);
+    white-space: pre-wrap;
+  }
+  #ui {
+    position: fixed; z-index: 20; top: 16px; right: 16px;
+    width: min(304px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
+    padding: 14px 14px 12px; border-radius: 14px;
+    color: #dbe8ef; background: rgba(8, 16, 24, .74);
+    border: 1px solid rgba(150, 195, 225, .16);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .36), inset 0 1px 0 rgba(255, 255, 255, .04);
+    backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    font-size: 12px; line-height: 1.5;
+  }
+  #ui::-webkit-scrollbar { width: 6px; }
+  #ui::-webkit-scrollbar-thumb { background: rgba(150, 195, 225, .2); border-radius: 3px; }
+  .ui-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; letter-spacing: .04em; }
+  .ui-head strong { font-size: 12px; font-weight: 600; color: #eef6fa; }
+  #ui-close {
+    appearance: none; border: 0; background: transparent; color: #9fb8c8;
+    width: 24px; height: 24px; padding: 0; border-radius: 7px; cursor: pointer; font-size: 17px; line-height: 1;
+  }
+  #ui-close:hover { background: rgba(160, 200, 230, .12); color: #fff; }
+  .ui-row { margin: 0 0 9px; }
+  .ui-row > label, .ui-row .ui-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; color: #b9cedb; }
+  .ui-row output { color: #eaf4fa; font-variant-numeric: tabular-nums; font-size: 11px; opacity: .86; }
+  .ui-row input[type="range"] { width: 100%; height: 16px; margin: 0; accent-color: #7cc4e4; cursor: pointer; }
+  .ui-row input[type="text"] {
+    width: 100%; height: 29px; padding: 0 8px; color: #eaf4fa; font: inherit;
+    background: rgba(4, 10, 16, .55); border: 1px solid rgba(150, 195, 225, .18); border-radius: 7px; outline: none;
+  }
+  .ui-row input[type="text"]:focus { border-color: rgba(124, 196, 228, .6); }
+  .ui-row input[type="checkbox"] { accent-color: #7cc4e4; margin: 0 6px 0 0; vertical-align: -1px; }
+  .ui-row select {
+    width: 100%; height: 29px; padding: 0 7px; color: #eaf4fa; font: inherit;
+    background: rgba(4, 10, 16, .55); border: 1px solid rgba(150, 195, 225, .18); border-radius: 7px; outline: none;
+  }
+  .ui-inline { display: flex; gap: 6px; align-items: center; }
+  .ui-inline input { flex: 1; min-width: 0; }
+  .ui-note { margin: 10px 0 8px; color: #8fa8b8; font-size: 11px; line-height: 1.6; }
+  .ui-actions { display: flex; gap: 8px; }
+  .ui-btn {
+    appearance: none; border: 1px solid rgba(150, 195, 225, .2); background: rgba(150, 195, 225, .08);
+    color: #dcebf4; height: 29px; padding: 0 10px; border-radius: 8px; cursor: pointer; font: inherit; white-space: nowrap;
+  }
+  .ui-btn:hover { background: rgba(150, 195, 225, .16); border-color: rgba(150, 195, 225, .34); }
+  .ui-actions .ui-btn { flex: 1; }
+  kbd { font: 10px ui-monospace, Consolas, monospace; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .08); color: #cfe2ee; }
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="wp-canvas" aria-label="玻璃雨夜动态壁纸"></canvas>
+<div id="credit"></div>
+<aside id="ui" hidden aria-label="壁纸调参面板">
+  <div class="ui-head">
+    <strong>GlassVeil Lab</strong>
+    <button id="ui-close" type="button" title="关闭面板" aria-label="关闭面板">×</button>
+  </div>
+  <div id="ui-controls"></div>
+  <p class="ui-note">按住玻璃约 0.55 秒，已配置的 VRM 角色会轻轻靠近。把 <span>.glb</span> / <span>.gltf</span> 拖进页面可即时预览换景，控制台会输出建议的 <span>stage-config.json</span> 参数；本面板仅在 <kbd>?ui=1</kbd> 时出现，参数只作用于当前会话。</p>
+  <div class="ui-actions">
+    <button class="ui-btn" id="ui-reset" type="button">恢复初始参数</button>
+    <button class="ui-btn" id="ui-apply-stage" type="button">应用场景路径</button>
+  </div>
+</aside>
+<div id="err" role="alert" hidden></div>
+<script type="module" src="./wallpaper.js"></script>
+</body>
+</html>
