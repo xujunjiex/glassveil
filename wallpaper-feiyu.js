@@ -10,6 +10,9 @@ import {
   WIPE_EXPRESSION_INTERVAL,
   wipeExpressionAt,
   guardArmTarget,
+  armFaceClearance,
+  bodyReachTargetX,
+  bodyReachTargetY,
 } from './character-policy.js';
 
 const ACTIVE_POOL = INTERACTIVE_EXPRESSION_POOL;
@@ -339,7 +342,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
   const PRESS_Z = -0.178;
   const LEAN_IN = 1.0;
   const LEAN_OUT = 1.25;
-  const FOLLOW_SPEED = 0.20;
+  const FOLLOW_SPEED = 0.55;
   const HAND_SPEED = 0.85;
   const SLOW_SPEED = 0.26;
   const FAST_SPEED = 0.68;
@@ -666,6 +669,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     state: 'idle',
     activeExpr: 'neutral',
     bx: 0,
+    by: 0,
     bz: IDLE_Z,
     leanRaw: 0,
     lean: 0,
@@ -914,13 +918,29 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     }
     const handAmt = Math.max(st.arm.l, st.arm.r);
 
-    // 身体 X 跟随：按下/擦玻璃时向指针一侧缓缓移动（FOLLOW_SPEED = 0.20 m/s）。
-    const reachX = Math.max(0.02, Math.min(0.22, _glassRect.w * 0.5 - 0.14));
+    // 身体 X / Y 跟随鼠标：可触碰范围跟着指针在舞台内移动。
+    // 横向先留出脸部安全区——鼠标在脸前时身体不把整张脸送过去，
+    // 鼠标离开安全区后身体同方向跟随，手掌尽量落在指针处。
+    const engage = Math.max(st.lean, handAmt);
+    const armTargetY = pointerWorld.y - 0.028;
+    const clearX = armFaceClearance({ targetY: armTargetY, armAmount: handAmt }).clearX;
     const xT = pointer.down
-      ? clamp(pointerWorld.x * mix(0.40, 1.0, Math.max(st.lean, handAmt)), -reachX, reachX)
+      ? bodyReachTargetX({
+          pointerX: pointerWorld.x,
+          clearanceX: clearX,
+          engage,
+          halfWidth: _glassRect.w * 0.5,
+        })
       : 0;
-    const wantX = mix(st.bx, xT, 1 - Math.exp(-dt * 3.2));
-    st.bx = approach(st.bx, wantX, FOLLOW_SPEED * dt);
+    st.bx = approach(st.bx, xT, FOLLOW_SPEED * dt);
+    const yT = pointer.down
+      ? bodyReachTargetY({
+          pointerY: pointerWorld.y,
+          centerY: _glassRect.y + _glassRect.h * 0.5,
+          engage,
+        })
+      : 0;
+    st.by = mix(st.by, yT, 1 - Math.exp(-dt * 3.2));
 
     // 两段式 Z：idleZ (-0.34) → handZ (-0.230, 伸手即前移) → pressZ (-0.178, 长按贴窗)。
     // 后移约 1 cm，给贴窗的手和胸前工牌留出间隙，避免手掌切进工牌；
@@ -934,8 +954,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
         ? (st.lean > 0.5 ? 'press' : st.hold > 0.05 ? 'hold' : 'reach')
         : (pointer.hover ? 'hover' : 'idle');
 
-    // 擦玻璃 / 按压时轮换恢复后的互动表情（happy → Taffy → relaxed → think → daze → dislike），
-    // 排除 surprise / surprised / ❤️；手动覆盖由 applyExpressions 优先处理。
+    // 擦玻璃 / 按压时只轮换 happy → Taffy smiles → relaxed；
+    // think / daze / dislike 留给待机和戳头，不参与擦窗；手动覆盖仍优先。
     let autoExpr = 'neutral';
     if (st.dislikeT > 0) autoExpr = 'dislike';
     else if (pointer.down) autoExpr = wipeExpressionAt(st.wipeExprT);
@@ -961,7 +981,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     const roll = 0.007 * Math.sin(st.t * 0.53) * (1 - 0.45 * st.lean) + 0.015 * st.dislikeAmt * st.dislikeSide;
     vrm.scene.position.set(
       st.bx + sway * (1 - 0.45 * st.lean) - st.dislikeAmt * st.dislikeSide * 0.012,
-      breath * 0.0018,
+      st.by + breath * 0.0018,
       st.bz - 0.010 * st.dislikeAmt,
     );
     vrm.scene.rotation.set(0.008 + 0.020 * st.lean, 0, roll);
@@ -1066,6 +1086,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       arm: { l: st.arm.l, r: st.arm.r },
       handAmt: Math.max(st.arm.l, st.arm.r),
       bx: st.bx,
+      by: st.by,
       bz: st.bz,
       lean: st.lean,
       hold: st.hold,
@@ -1102,6 +1123,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     pointer.speed = 0;
     st.downPrev = false;
     st.hold = 0;
+    st.by = 0;
     st.nearT = 0;
     st.wipeExprT = 0;
     st.dislikeT = 0;

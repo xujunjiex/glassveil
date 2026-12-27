@@ -7,15 +7,16 @@ const smoothstep = (edge0, edge1, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// 原 Feiyu 互动表情集合。surprise / surprised（震惊 / 星星眼相关）与 ❤️（爱心眼）保持手动/显式 API，
-// 其它交互表情全部恢复到日常池里（relaxed 之前被误放进 reservedPool）。
+// 原 Feiyu 互动表情集合。surprise / surprised（震惊 / 星星眼相关）与 ❤️（爱心眼）保持手动/显式 API；
+// think / daze / dislike 仍用于待机与戳头，但不参与擦玻璃轮换（见 WIPE_EXPRESSION_SEQUENCE）。
 export const INTERACTIVE_EXPRESSION_POOL = Object.freeze([
   'neutral', 'blink', 'happy', 'Taffy smiles', 'relaxed', 'dislike', 'daze', 'think',
 ]);
 
-// 擦玻璃/按住时轮换的可视表情；不包含 surprise / surprised / ❤️，也不包含口型和视线形变。
+// 擦玻璃 / 按住时只轮换三种轻松表情，避免思考、发呆、嫌弃打断擦窗；
+// 也不包含 surprise / surprised / ❤️，以及口型和视线形变。
 export const WIPE_EXPRESSION_SEQUENCE = Object.freeze([
-  'happy', 'Taffy smiles', 'relaxed', 'think', 'daze', 'dislike',
+  'happy', 'Taffy smiles', 'relaxed',
 ]);
 
 export const WIPE_EXPRESSION_INTERVAL = 1.35;
@@ -28,11 +29,27 @@ export function wipeExpressionAt(elapsed, sequence = WIPE_EXPRESSION_SEQUENCE, i
   return sequence[i];
 }
 
+// 脸部高度 / 头顶上方需要让开的横向空隙；armAmount 让抬手过程中的空隙渐入。
+export function armFaceClearance({
+  targetY = 0,
+  armAmount = 1,
+  minClearX = 0.135,
+  baseClearX = 0.02,
+} = {}) {
+  const shield = smoothstep(0.46, 0.56, Number(targetY) + 0.035);
+  const amt = clamp(Number(armAmount) || 0, 0, 1);
+  return {
+    shield,
+    clearX: baseClearX + (minClearX - baseClearX) * shield * smoothstep(0.05, 0.65, amt),
+  };
+}
+
 // 把鼠标目标约束成一只“短手够得着、且不扎进脸/头发”的贴玻璃目标：
 //  - 手掌目标进入脸部高度后，左右各留 minClearX；该判断延伸到头顶以上，
 //    避免手在头顶正中央时从头发里穿出来。
-//  - 如果目标太高，短臂只能沿斜线伸向脸中央（旧版穿模根因），这里按玻璃平面 z
-//    计算最高可达高度并截断，手宁可停在脸侧的可达高度，也不伸进头发。
+//  - 按玻璃平面 z 和手臂真实长度计算最高可达高度；即使身体暂时还没靠近、
+//    budget <= 0，也让可达高度保持在地板（而不是让旧目标突然弹到高处再掉下来）。
+//    这样身体从站立到贴窗的过程里手掌高度是连续变化的，不会上下瞬移。
 export function guardArmTarget({
   targetX = 0,
   targetY = 0,
@@ -50,9 +67,7 @@ export function guardArmTarget({
   minRise = 0.02,
 } = {}) {
   const sign = Number(sideSign) < 0 ? -1 : 1;
-  const amt = clamp(Number(armAmount) || 0, 0, 1);
-  const shield = smoothstep(0.46, 0.56, Number(targetY) + 0.035);
-  const clearX = baseClearX + (minClearX - baseClearX) * shield * smoothstep(0.05, 0.65, amt);
+  const { shield, clearX } = armFaceClearance({ targetY, armAmount, minClearX, baseClearX });
 
   let x = Number(targetX) || 0;
   const relX = (x - bodyX) * sign;
@@ -63,10 +78,42 @@ export function guardArmTarget({
   const dx = x - shoulderX;
   const dz = glassZ - shoulderZ;
   const budget = reach * reach - dx * dx - dz * dz;
-  if (budget > 0) {
-    const reachY = shoulderY + Math.max(minRise, Math.sqrt(budget) - margin);
-    if (y > reachY) y = reachY;
-  }
+  const reachY = shoulderY + Math.max(minRise, Math.sqrt(Math.max(0, budget)) - margin);
+  if (y > reachY) y = reachY;
 
   return { x, y, shield, clearX };
+}
+
+// 身体横向跟随：鼠标离开脸部安全区后，身体朝鼠标同方向移动；鼠标还在
+// 脸颊正前方时身体留在原地，让手掌分别落在脸的左右空隙，而不是把整张脸
+// 送到鼠标下面。上限按舞台半宽和角色边距留出，避免人物被裁出画面。
+// 这样“身体位置 + 手掌位移”的可触范围会跟着鼠标移动，同时手指不会压住五官。
+export function bodyReachTargetX({
+  pointerX = 0,
+  clearanceX = 0,
+  engage = 1,
+  halfWidth = 0.5425,
+  maxAbsX = 0.34,
+  edgeMargin = 0.20,
+  minFollow = 0.35,
+} = {}) {
+  const limit = Math.max(0, Math.min(maxAbsX, Number(halfWidth) - edgeMargin));
+  const e = clamp(Number(engage) || 0, 0, 1);
+  const scaled = Number(pointerX) * (minFollow + (1 - minFollow) * e);
+  const dead = Math.sign(scaled) * Math.min(Math.abs(scaled), Math.max(0, Number(clearanceX) || 0));
+  return clamp(scaled - dead, -limit, limit);
+}
+
+// 身体竖向跟随只给很小的范围：顶部留 3.4cm 发梢余量，最多上移 2.2cm；
+// 鼠标在下方时最多下沉 5.5cm，让头部和肩膀的重心跟着指针方向轻微移动。
+export function bodyReachTargetY({
+  pointerY = 0.65,
+  centerY = 0.65,
+  engage = 1,
+  gain = 0.30,
+  minY = -0.055,
+  maxY = 0.022,
+} = {}) {
+  const e = clamp(Number(engage) || 0, 0, 1);
+  return clamp((Number(pointerY) - centerY) * gain * e, minY, maxY);
 }

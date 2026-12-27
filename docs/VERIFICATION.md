@@ -8,8 +8,8 @@
 - ANGLE / Direct3D 11，WebGL 2.0
 - 实际渲染设备：`ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)`
 - 未使用 SwiftShader / 软件渲染；未使用系统键鼠注入
-- 自动测试：`node --test tests/glass-settings.test.mjs tests/character-policy.test.mjs`（12 项参数 / 接触阈值 / 角色互动策略断言）
-- 测试文件：内部 `_runlogs/glassveil/verify-feiyu-app.mjs`、`verify-feiyu-missing.mjs`、`verify-fix.mjs`、`verify-character-fix.mjs`、`capture-clip-before-after.mjs` 与 `capture-expression-sheet.mjs`；角色模型为本地 `assets/character/feiyuke.vrm`（不随仓库分发）
+- 自动测试：`node --test tests/glass-settings.test.mjs tests/character-policy.test.mjs`（16 项参数 / 接触阈值 / 角色互动策略断言）
+- 测试文件：内部 `_runlogs/glassveil/verify-feiyu-app.mjs`、`verify-feiyu-missing.mjs`、`verify-fix.mjs`、`verify-character-fix.mjs`、`verify-arm-follow.mjs`、`trace-arm-jitter.mjs`、`capture-clip-before-after.mjs` 与 `capture-expression-sheet.mjs`；角色模型为本地 `assets/character/feiyuke.vrm`（不随仓库分发）
 
 ## 当前结果
 
@@ -30,39 +30,43 @@
 
 `?ui=0` 只验证了初始隐藏与「控制台」按钮可见；收起 / 重新打开是在默认页验证的。截图 `docs/preview.jpg` 使用本地肥鱼 VRM，展示控制台与肥鱼角色；本轮已更新为含「鼠标擦除范围」滑块的版本。
 
-## 本轮角色修复验证（顶部鼠标穿模 / 擦玻璃表情轮换）
+## 本轮角色修复验证（顶部手臂连续、鼠标跟随、擦玻璃表情收紧）
 
-脚本：`_runlogs/glassveil/verify-character-fix.mjs`、`capture-clip-before-after.mjs`、`capture-expression-sheet.mjs`，1440×900，headless Chrome；同样的 GPU 参数与合成 DOM PointerEvent 输入，无宿主键鼠。
+脚本：`_runlogs/glassveil/verify-character-fix.mjs`、`verify-arm-follow.mjs`、`trace-arm-jitter.mjs`、`capture-clip-before-after.mjs`、`capture-expression-sheet.mjs`，1440×900，headless Chrome；同样的 GPU 参数与合成 DOM PointerEvent 输入，无宿主键鼠。
 
-- 自动测试：`node --test tests/glass-settings.test.mjs tests/character-policy.test.mjs` → **12/12 PASS**（其中 `character-policy` 6 项覆盖互动池、表情序列 / 时序、顶部护脸、左右镜像与低目标不误伤）。
+- 自动测试：`node --test tests/glass-settings.test.mjs tests/character-policy.test.mjs` → **16/16 PASS**（其中 `character-policy` 10 项覆盖互动池、擦玻璃序列 / 时序、护脸、连续可达高度、身体跟随与上下边界）。
 - 行为实测环境：headless Chrome GPU = `ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)`；0 console error / 0 page error。
 
-### 1. 顶部鼠标不再把手臂拉进脸 / 头发
+### 1. 顶部不再穿模，也不再上下瞬跳；身体与手掌跟随鼠标
 
-- 复现：鼠标（合成 pointerdown）放在画面顶部中央 `(720, 80)`，按住 1.4 s，隐藏雾与 UI，读取露出骨骼的头/手世界坐标。
-- 根因：肥鱼是短臂大头的 chibi 体型。旧版只防“脸高度”的面部遮挡，鼠标到头顶上方时 `faceShield` 失效；IK 在目标超过手臂长度后沿肩→手方向硬拉，手停在 `x≈0.079, z≈−0.133`（头部/头发之后），前臂穿过脸和头发。
-- 修复：`character-policy.js#guardArmTarget` 将脸/头顶防护延伸到头顶以上，并按玻璃面 z 和手臂真实长度计算可达高度；够不到的顶部目标会停在脸侧的可达贴玻璃高度。`wallpaper-feiyu.js#poseArm` 使用该结果，不再把目标放在脸中央。
-- 测量（手骨相对身体中心）：
+- 最初的穿模（`3496db9`）：手在头顶上方时 `faceShield` 失效，IK 沿肩→手方向硬拉，手停在 `x≈0.079, z≈−0.133`（头发之后），前臂穿过脸。后续版本已把护脸延伸到头顶并限制可达高度。
+- 本轮新发现：可达高度只在 `budget > 0`（身体已足够靠近玻璃）时生效；从站立靠近贴窗的过程中，上限会突然生效，手从高处掉下约 0.195 m；同时身体 X 上限只有 0.22 m、跟随速度 0.20 m/s，手掌可触范围跟不上鼠标。
+- 修复：`character-policy.js#guardArmTarget` 现在在身体尚未靠近时也应用可达高度，并消除 `sqrt` 临界处的条件切换；`bodyReachTargetX` / `bodyReachTargetY` 让身体在舞台内跟随鼠标，手掌目标在脸部安全区外尽量落在指针处。`wallpaper-feiyu.js` 使用这些纯函数。
+- 顶部手骨位置（相对身体中心）：`x≈0.079 → 0.153`，`z≈−0.133 → −0.023`，保持在脸外侧和玻璃附近。旧版/新版对比：[docs/verify-clipping-sheet.jpg](./verify-clipping-sheet.jpg)。
+- 手臂连续性与跟随实测（`verify-arm-follow.mjs`，顶部/侧边按住 2.6 s，忽略最开始的抬手阶段后统计单帧最大位移）：
 
-| | 手骨 X 距中心 | 手骨 Z | 外侧判定 |
-| --- | --- | --- | --- |
-| 修复前 | 0.079 m | −0.133 m | 在脸/头发之后，穿模 |
-| 修复后 | 0.153 m | −0.024 m | 脸外侧、靠近玻璃 |
-| 断言 | `>= 0.12 m` | `>= −0.06 m` | PASS |
+| 位置 | 修复前（f56c314）最大单帧跳变 | 本轮修复后 | 身体 X | 手骨 X 与指针 X 误差 |
+| --- | --- | --- | --- | --- |
+| 顶部中央 `(720,80)` | 0.195 m | 0.010 m | 0.000 | 0.153 m（手在脸侧安全区） |
+| 顶部偏左 `(320,80)` | 0.188 m | 0.015 m | −0.167 | 0.020 m |
+| 左上侧 `(140,200)` | — | 0.029 m | −0.303 | 0.018 m |
+| 左侧中部 `(120,430)` | — | 0.023 m | −0.318 | 0.023 m |
 
-- 同位置前后截图：`docs/verify-clipping-sheet.jpg`。另行检查顶部左侧、顶部右侧、脸中心、上中四个位置：手骨都在脸外侧、z 在约 −0.02 m（该组为内部 probe 结果，未纳入自动断言）。
-- 取舍：肥鱼短臂够不到头顶正上方，手会停在脸侧最高可达处；这比为了追鼠标而穿进头发更合理。
+  - 断言阈值：单帧最大位移 `< 0.06 m`；左侧身体跟随幅度 `>= 0.30 m`；顶部偏左手骨-指针 X 误差 `<= 0.06 m`；顶部身体 Y 上移 `> 0.005 m`。全部 PASS。
+  - 身体 Y 允许上移最多 0.022 m、下沉最多 0.055 m（顶部留发梢余量），顶部中央实测上移 0.022 m。
+  - 轨迹与四个位置实拍：[docs/verify-arm-motion-sheet.jpg](./verify-arm-motion-sheet.jpg)。图中的红线为 `f56c314`，绿线为本轮。
+- 取舍：肥鱼短臂够不到头顶正上方，鼠标在顶部时手会停在脸侧最高可达处；这不影响“可触范围跟随身体移动”，但不承诺手覆盖整个屏幕。
 
-### 2. 擦玻璃恢复多种互动表情
+### 2. 擦玻璃表情收紧为三种轻松表情
 
-- 修复前：按住擦玻璃 8.3 s 自动序列只出现 `neutral → happy → Taffy smiles`（activePool 里也没有 `relaxed`）。
-- 修复后：`character-policy.js` 的互动池恢复为 `neutral / blink / happy / Taffy smiles / relaxed / dislike / daze / think`；`surprise` / `surprised`（震惊 / 星星眼相关）与 `❤️`（爱心眼）留在 `reservedPool`，仍可手动播放。
-- 自动序列实测（8.3 s，按住 + 缓慢往复擦）：`happy → Taffy smiles → relaxed → think → daze → dislike → happy`，6 个目标表情全部命中，`surprise` / `surprised` / `❤️` 0 次自动出现；每 1.35 s 切换一次。手动覆盖仍优先于自动序列（`applyExpressions` 先处理 overrides）。
-- 手动保留验证：调用 `playExpression('❤️')`、`playExpression('surprise')`、`playExpression('surprised')` 后 `activeExpr` 分别是 `❤️` / `surprise` / `surprised`，即星星眼 / 爱心相关表达式只从自动序列排除，仍可显式播放。
-- 截图：`docs/verify-expression-sheet.jpg`（六种表情的头部裁剪；均为自动轮换时抓帧，不是手动逐个摆拍）。
+- 上一版 `f56c314` 擦玻璃序列是六种（含 `think` / `daze` / `dislike`）；本轮按要求收紧为 `happy → Taffy smiles → relaxed → happy`。
+- 互动池仍保留 `think` / `daze` / `dislike` 用于**待机与戳头**，但不参与擦玻璃；`surprise` / `surprised`（震惊 / 星星眼相关）与 `❤️`（爱心眼）继续留在 `reservedPool`，仅手动播放。
+- 自动序列实测（8.3 s，按住 + 缓慢往复擦）：`happy → Taffy smiles → relaxed → happy`，3 个目标表情全部命中；`think` / `daze` / `dislike` / `surprise` / `surprised` / `❤️` 自动出现 **0 次**；每 1.35 s 切换一次。手动覆盖仍优先于自动序列。
+- 手动保留验证：调用 `playExpression('❤️')`、`playExpression('surprise')`、`playExpression('surprised')` 后 `activeExpr` 分别是 `❤️` / `surprise` / `surprised`。
+- 截图见 [docs/verify-expression-sheet.jpg](./verify-expression-sheet.jpg)（三种表情的头部裁剪，自动轮换时抓帧）。
 
 本轮未覆盖：
-- 跨左右手切换时的瞬态姿势未做逐帧穿模检测；顶部鼠标的可达高度取舍见本节第 1 部分。
+- 跨左右手切换时的瞬态姿势未做逐帧穿模检测；顶部/左侧以外的所有坐标组合未逐点穷举。
 - 自动表情轮换是固定时间序列（1.35 s/个），不是随机权重。
 - 未重新测试移动端触屏 / 其他浏览器 / 低端 GPU / 本轮推送后的线上 Pages。
 
@@ -89,7 +93,7 @@
 
 ## 角色防穿模（内部诊断，保留上一轮结果）
 
-角色骨骼层级与碰撞体逻辑沿用上一轮验证过的版本；接触遮罩来自上一轮，本轮新增不改骨架层级、只约束目标位置的短臂/脸部安全 IK 边界。上一轮在同一模型上测得：
+角色骨骼层级与碰撞体逻辑沿用上一轮验证过的版本；接触遮罩来自上一轮。本轮新增不改骨架层级、只约束目标位置的短臂/脸部安全 IK 边界与身体 X/Y 跟随；上一轮在同一模型上测得：
 
 | 项目 | 测法 | 结果 |
 | --- | --- | --- |
@@ -104,8 +108,9 @@
 
 - `docs/preview.jpg`：GlassVeil 主应用 + 完整控制台 + 本地肥鱼角色；右上控制台包含「鼠标擦除范围」滑块
 - `docs/verify-fix-sheet.jpg`：上一轮 2×2 证据：自写背景、鼠标擦除范围四档、角色几何接触开启 / 关闭同姿势对照
-- `docs/verify-clipping-sheet.jpg`：顶部鼠标穿模的修复前 / 修复后同位置对照（HEAD `3496db9` 与工作版本）
-- `docs/verify-expression-sheet.jpg`：自动擦玻璃表情轮换的六种表情实拍裁剪
+- `docs/verify-clipping-sheet.jpg`：顶部鼠标穿模的修复前 / 修复后同位置对照（`3496db9` 与当前版本）
+- `docs/verify-arm-motion-sheet.jpg`：手臂连续性与鼠标跟随证据：顶部手骨轨迹（修复前 / 修复后）与四个点击位置的当前实拍
+- `docs/verify-expression-sheet.jpg`：当前擦玻璃自动轮换的三种表情实拍裁剪（happy / Taffy smiles / relaxed）
 - `docs/glass-only.jpg`：无角色时的玻璃 / 雨滴 / 擦雾（旧版保留图；当前版本可用 `?ui=0` 得到同样干净画面）
 
 截图中的 VRM 仅用于验证与演示，**未提交到仓库**；保留了模型作者要求的署名。
