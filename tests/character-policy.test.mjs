@@ -111,21 +111,55 @@ test('the top target rises continuously as the body approaches the glass', () =>
   assert.ok(maxStep < 0.01, `y target jumps by ${maxStep.toFixed(3)} m between close body positions`);
 });
 
-test('the followed body range moves with the pointer but leaves room for the face', () => {
-  const reach = policy.bodyReachTargetX;
-  assert.equal(typeof reach, 'function', 'bodyReachTargetX must exist');
-  assert.ok(Math.abs(reach({ pointerX: -0.30, clearanceX: 0.135, engage: 1, halfWidth: 0.5425 }) + 0.165) < 1e-6);
-  assert.ok(Math.abs(reach({ pointerX: 0.05, clearanceX: 0.135, engage: 1, halfWidth: 0.5425 })) < 1e-6);
-  const far = reach({ pointerX: -0.54, clearanceX: 0.135, engage: 1, halfWidth: 0.5425 });
-  assert.ok(far >= -0.3425 - 1e-6 && far <= 0.3425 + 1e-6);
+test('the body is not moved while the arm target is already reachable', () => {
+  const assist = policy.armReachAssistTarget;
+  assert.equal(typeof assist, 'function', 'armReachAssistTarget must exist');
+  const out = assist({
+    bodyX: 0, targetX: -0.12, targetY: 0.58, rawTargetY: 0.637,
+    shoulderX: -0.079, shoulderY: 0.56, shoulderZ: -0.17,
+    glassZ: -0.015, maxReach: 0.191, margin: 0.002,
+  });
+  assert.equal(out.assist, false);
+  assert.equal(out.x, 0);
 });
 
-test('body height follows the pointer only within the visible safe range', () => {
-  const followY = policy.bodyReachTargetY;
-  assert.equal(typeof followY, 'function', 'bodyReachTargetY must exist');
-  const high = followY({ pointerY: 0.90, centerY: 0.65, engage: 1, gain: 0.30 });
-  const low = followY({ pointerY: 0.30, centerY: 0.65, engage: 1, gain: 0.30 });
-  assert.ok(high > 0.01 && high <= 0.022 + 1e-9, 'top pointer should lift the body a little but never crop the head');
-  assert.ok(low < -0.01 && low >= -0.055 - 1e-9, 'low pointer should lower the body a little');
-  assert.equal(followY({ pointerY: 0.90, centerY: 0.65, engage: 0 }), 0);
+test('the body only shifts enough to bring a horizontally out-of-reach target into the arm circle', () => {
+  const assist = policy.armReachAssistTarget;
+  const params = {
+    bodyX: 0, targetX: -0.453, targetY: 0.637, rawTargetY: 0.637,
+    shoulderX: -0.079, shoulderY: 0.56, shoulderZ: -0.17,
+    glassZ: -0.015, maxReach: 0.191, maxAbsX: 0.34, margin: 0.002,
+  };
+  const out = assist(params);
+  assert.equal(out.assist, true);
+  assert.ok(out.x < -0.28 && out.x >= -0.34);
+  const dz = params.glassZ - params.shoulderZ;
+  const hMax = Math.sqrt(params.maxReach ** 2 - dz ** 2 - (params.targetY - params.shoulderY) ** 2) - params.margin;
+  const shiftedShoulderX = out.x - 0.079;
+  assert.ok(Math.abs(params.targetX - shiftedShoulderX) <= hMax + 1e-9, 'the minimal shift must make the target reachable');
+});
+
+test('a tiny reach shortfall does not trigger a body shift', () => {
+  const assist = policy.armReachAssistTarget;
+  const shoulderX = -0.079, shoulderY = 0.56, shoulderZ = -0.17, maxReach = 0.191, glassZ = -0.015, targetY = 0.637;
+  const dz = glassZ - shoulderZ;
+  const hRaw = Math.sqrt(maxReach ** 2 - dz ** 2 - (targetY - shoulderY) ** 2);
+  const out = assist({
+    bodyX: 0, targetX: shoulderX - hRaw - 0.01, targetY, rawTargetY: targetY,
+    shoulderX, shoulderY, shoulderZ, glassZ, maxReach, maxAbsX: 0.34,
+  });
+  assert.equal(out.assist, false);
+  assert.equal(out.x, 0);
+});
+
+test('the body does not chase a target above the arm vertical reach', () => {
+  const assist = policy.armReachAssistTarget;
+  const out = assist({
+    bodyX: 0, targetX: -0.302, targetY: 0.58, rawTargetY: 0.90,
+    shoulderX: -0.079, shoulderY: 0.56, shoulderZ: -0.17,
+    glassZ: -0.015, maxReach: 0.191, maxAbsX: 0.34, margin: 0.002,
+  });
+  assert.equal(out.assist, false);
+  assert.equal(out.blocked, 'vertical');
+  assert.equal(out.x, 0);
 });

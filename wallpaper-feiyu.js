@@ -10,9 +10,7 @@ import {
   WIPE_EXPRESSION_INTERVAL,
   wipeExpressionAt,
   guardArmTarget,
-  armFaceClearance,
-  bodyReachTargetX,
-  bodyReachTargetY,
+  armReachAssistTarget,
 } from './character-policy.js';
 
 const ACTIVE_POOL = INTERACTIVE_EXPRESSION_POOL;
@@ -342,7 +340,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
   const PRESS_Z = -0.178;
   const LEAN_IN = 1.0;
   const LEAN_OUT = 1.25;
-  const FOLLOW_SPEED = 0.55;
+  // 身体只做“手臂够不到时的最小补位”，故意比手臂慢很多，避免鼠标一拖身体就滑过去。
+  const FOLLOW_SPEED = 0.15;
   const HAND_SPEED = 0.85;
   const SLOW_SPEED = 0.26;
   const FAST_SPEED = 0.68;
@@ -532,6 +531,26 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       clamp(guarded.y, rect.y + 0.05, rect.y + rect.h - 0.045),
       -0.015,
     );
+    // 手臂先伸：只有当前手部目标超出可达圆时，才给身体一个最小的横向补位目标。
+    // 手臂能够到目标（或目标高到横向补位也没用）时，把 assistX 钉在当前身体位置，
+    // 身体立刻停止，不会被鼠标拖着走。慢速推进在 update() 里做。
+    if (pointer.down && st.side === side && st.dislikeT <= 0 && amt > 0.97) {
+      const maxAbsX = Math.max(0, Math.min(0.34, rect.w * 0.5 - 0.20));
+      const assist = armReachAssistTarget({
+        bodyX: st.bx,
+        targetX: active.x,
+        targetY: active.y,
+        rawTargetY: st.hand[side].y - 0.028,
+        shoulderX: S0.x,
+        shoulderY: S0.y,
+        shoulderZ: S0.z,
+        glassZ: -0.015,
+        maxReach,
+        maxAbsX,
+      });
+      st.assistX = assist.assist ? assist.x : st.bx;
+    }
+
     const target = idle.clone().lerp(active, amt);
 
     const delta = target.clone().sub(S0);
@@ -669,7 +688,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     state: 'idle',
     activeExpr: 'neutral',
     bx: 0,
-    by: 0,
+    assistX: 0,
     bz: IDLE_Z,
     leanRaw: 0,
     lean: 0,
@@ -828,6 +847,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     if (downRising) {
       st.side = (pointerWorld.x - st.bx) < 0 ? 'r' : 'l';
       st.hand[st.side].set(pointerWorld.x, pointerWorld.y);
+      st.assistX = st.bx;
       st.wipeExprT = 0;
       pointer.speed = 0;
       st.ptrSpeed = 0;
@@ -918,29 +938,10 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     }
     const handAmt = Math.max(st.arm.l, st.arm.r);
 
-    // 身体 X / Y 跟随鼠标：可触碰范围跟着指针在舞台内移动。
-    // 横向先留出脸部安全区——鼠标在脸前时身体不把整张脸送过去，
-    // 鼠标离开安全区后身体同方向跟随，手掌尽量落在指针处。
-    const engage = Math.max(st.lean, handAmt);
-    const armTargetY = pointerWorld.y - 0.028;
-    const clearX = armFaceClearance({ targetY: armTargetY, armAmount: handAmt }).clearX;
-    const xT = pointer.down
-      ? bodyReachTargetX({
-          pointerX: pointerWorld.x,
-          clearanceX: clearX,
-          engage,
-          halfWidth: _glassRect.w * 0.5,
-        })
-      : 0;
-    st.bx = approach(st.bx, xT, FOLLOW_SPEED * dt);
-    const yT = pointer.down
-      ? bodyReachTargetY({
-          pointerY: pointerWorld.y,
-          centerY: _glassRect.y + _glassRect.h * 0.5,
-          engage,
-        })
-      : 0;
-    st.by = mix(st.by, yT, 1 - Math.exp(-dt * 3.2));
+    // 身体不再跟着鼠标跑：assistX 只在手臂够不到目标时由 poseArm 慢慢推进。
+    // 按下时先冻结在原地，松开或进入 dislike 才慢慢回中。
+    if (!pointer.down || st.dislikeT > 0) st.assistX = 0;
+    st.bx = approach(st.bx, st.assistX, FOLLOW_SPEED * dt);
 
     // 两段式 Z：idleZ (-0.34) → handZ (-0.230, 伸手即前移) → pressZ (-0.178, 长按贴窗)。
     // 后移约 1 cm，给贴窗的手和胸前工牌留出间隙，避免手掌切进工牌；
@@ -981,7 +982,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     const roll = 0.007 * Math.sin(st.t * 0.53) * (1 - 0.45 * st.lean) + 0.015 * st.dislikeAmt * st.dislikeSide;
     vrm.scene.position.set(
       st.bx + sway * (1 - 0.45 * st.lean) - st.dislikeAmt * st.dislikeSide * 0.012,
-      st.by + breath * 0.0018,
+      breath * 0.0018,
       st.bz - 0.010 * st.dislikeAmt,
     );
     vrm.scene.rotation.set(0.008 + 0.020 * st.lean, 0, roll);
@@ -1086,7 +1087,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       arm: { l: st.arm.l, r: st.arm.r },
       handAmt: Math.max(st.arm.l, st.arm.r),
       bx: st.bx,
-      by: st.by,
+      assistX: st.assistX,
       bz: st.bz,
       lean: st.lean,
       hold: st.hold,
@@ -1123,7 +1124,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     pointer.speed = 0;
     st.downPrev = false;
     st.hold = 0;
-    st.by = 0;
+    st.assistX = 0;
     st.nearT = 0;
     st.wipeExprT = 0;
     st.dislikeT = 0;

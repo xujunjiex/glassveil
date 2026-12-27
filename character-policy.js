@@ -84,36 +84,46 @@ export function guardArmTarget({
   return { x, y, shield, clearX };
 }
 
-// 身体横向跟随：鼠标离开脸部安全区后，身体朝鼠标同方向移动；鼠标还在
-// 脸颊正前方时身体留在原地，让手掌分别落在脸的左右空隙，而不是把整张脸
-// 送到鼠标下面。上限按舞台半宽和角色边距留出，避免人物被裁出画面。
-// 这样“身体位置 + 手掌位移”的可触范围会跟着鼠标移动，同时手指不会压住五官。
-export function bodyReachTargetX({
-  pointerX = 0,
-  clearanceX = 0,
-  engage = 1,
-  halfWidth = 0.5425,
+// 手臂先够，身体只做“最小横向补位”：
+//  - 当前手部目标已在手臂可达圆内：assist=false，身体目标保持原位（不跟着鼠标跑）。
+//  - 只有横向超出可达圆时，才给一个刚好把目标拉回圆内的身体 X 目标。
+//  - 目标高度已经超过手臂能到的最高点时，横向移动身体也无法够到，
+//    返回 blocked='vertical'，不驱动身体（避免顶部无效拖动）。
+// bodyX 是当前身体世界 X；返回的 x 是建议身体目标。
+export function armReachAssistTarget({
+  bodyX = 0,
+  targetX = 0,
+  targetY = 0,
+  rawTargetY = targetY,
+  shoulderX = 0,
+  shoulderY = 0,
+  shoulderZ = 0,
+  glassZ = -0.015,
+  maxReach = 0.19,
   maxAbsX = 0.34,
-  edgeMargin = 0.20,
-  minFollow = 0.35,
+  margin = 0.002,
+  deadband = 0.02,
 } = {}) {
-  const limit = Math.max(0, Math.min(maxAbsX, Number(halfWidth) - edgeMargin));
-  const e = clamp(Number(engage) || 0, 0, 1);
-  const scaled = Number(pointerX) * (minFollow + (1 - minFollow) * e);
-  const dead = Math.sign(scaled) * Math.min(Math.abs(scaled), Math.max(0, Number(clearanceX) || 0));
-  return clamp(scaled - dead, -limit, limit);
-}
+  const dz = glassZ - shoulderZ;
+  const span2 = maxReach * maxReach - dz * dz;
+  if (span2 <= 0) return { x: bodyX, assist: false, reachable: false, blocked: 'depth' };
 
-// 身体竖向跟随只给很小的范围：顶部留 3.4cm 发梢余量，最多上移 2.2cm；
-// 鼠标在下方时最多下沉 5.5cm，让头部和肩膀的重心跟着指针方向轻微移动。
-export function bodyReachTargetY({
-  pointerY = 0.65,
-  centerY = 0.65,
-  engage = 1,
-  gain = 0.30,
-  minY = -0.055,
-  maxY = 0.022,
-} = {}) {
-  const e = clamp(Number(engage) || 0, 0, 1);
-  return clamp((Number(pointerY) - centerY) * gain * e, minY, maxY);
+  const maxY = shoulderY + Math.sqrt(span2);
+  if (Number(rawTargetY) > maxY + margin) {
+    return { x: bodyX, assist: false, reachable: false, blocked: 'vertical' };
+  }
+
+  const dy = targetY - shoulderY;
+  const h2 = span2 - dy * dy;
+  if (h2 <= 0) return { x: bodyX, assist: false, reachable: false, blocked: 'vertical' };
+  const hMax = Math.max(0, Math.sqrt(h2) - margin);
+  const dx = targetX - shoulderX;
+  // 留一点“手臂伸展余量”：只差一两厘米就不值得让身体滑过去。
+  if (Math.abs(dx) <= hMax + deadband) {
+    return { x: bodyX, assist: false, reachable: true, blocked: null };
+  }
+
+  const shift = Math.sign(dx) * (Math.abs(dx) - hMax);
+  const x = clamp(bodyX + shift, -maxAbsX, maxAbsX);
+  return { x, assist: Math.abs(x - bodyX) > 1e-9, reachable: false, blocked: null };
 }
