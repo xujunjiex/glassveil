@@ -19,7 +19,7 @@
 - **会回应的玻璃**：按住并慢慢划过玻璃，凝露被擦开、雨滴被带走；配置 VRM 角色后，停留会留下掌温与掌印，雾气再缓慢回凝。
 - **真实雨滴物理**：移植 Codrops RainEffect 的滑动 / 融合 / 尾迹水珠，配合 HDR 半浮点、4x MSAA、硬件深度纹理与景深。
 - **标准 3D 舞台**：`glb` / `gltf` 插拔；支持 `KHR_draco_mesh_compression`、自动落地、统一灯光、PMREM 环境反射；桌面上把模型拖进页面即可即时预览并输出推荐配置。
-- **可选 VRM 角色**：用官方 `@pixiv/three-vrm` 渲染；按住玻璃 0.55 秒角色会靠近，慢拖可与擦雾联动，表情、眨眼、眼球与头部跟随都会生效。**仓库不附带任何角色模型**，由你自备。
+- **可选 VRM 角色**：用官方 `@pixiv/three-vrm` 渲染；按住玻璃 0.55 秒角色会靠近，慢拖可与擦雾联动，表情、眨眼、眼球与头部跟随都会生效。控制器还对长发、袖口、工牌与待机插兜做了防穿模修正。**仓库不附带任何角色模型**，由你自备。
 - **壁纸级运行**：无构建步骤、纯静态；适配 Wallpaper Engine Web 项目、属性面板、全局 FPS 与暂停。
 - **克制的界面**：默认只有画面；`?ui=1` 才出现调参浮窗。
 
@@ -181,4 +181,4 @@ python -m json.tool project.json > /dev/null
 python -m json.tool stage-config.json > /dev/null
 ```
 
-- 2026-12-27 本地实测（headless Chrome，ANGLE / D3D11，**NVIDIA GeForce RTX 4060**）：默认无角色、`?ui=1`、`?stage=Draco GLB`、桌面拖拽 GLB、可选 VRM（按住 2.6 秒触发 `Taffy smiles`）、失效 VRM 回退全部通过；默认页与 VRM 页均为 0 console error / 0 page error / 0 失败请求。详细结果与未覆盖项见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。
+- 2026-12-27 本地实测（headless Chrome，ANGLE / D3D11，**NVIDIA GeForce RTX 4060**）：默认无角色、`?ui=1`、`?stage=Draco GLB`、桌面拖拽 GLB、可选 VRM（按住 2.6 秒触发 `Taffy smiles`）、失效 VRM 回退全部通过；默认页与 VRM 页均为 0 console error / 0 page error / 0 失败请求。另做了角色防穿模检查（头发碰撞体、工牌/手、待机插兜手臂），详见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。

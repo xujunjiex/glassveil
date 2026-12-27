@@ -167,6 +167,66 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     vrm.scene.updateMatrixWorld(true);
   };
 
+  // ── 头发 vs 肩/袖补充碰撞体 ───────────────────────────────────────────────
+  // 原模型的 7 个碰撞体只覆盖头、胸、手和腿；左右低头时侧发会穿过袖子与肩部。
+  // 复用现有球体碰撞体/形状类，为头发 Spring 增加左/右肩、上臂、前臂共 6 个球。
+  const hairArmColliders = [];
+  let hairArmColliderGroup = null;
+  try {
+    if (springMgr && springAll.length) {
+      let sample = null;
+      for (const c of (springMgr.colliders || [])) {
+        if (c && c.shape && c.shape.type === 'sphere' && c.constructor && c.shape.constructor) { sample = c; break; }
+      }
+      if (sample) {
+        const hairBones = new Set();
+        vrm.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+          if (!mats.some((m) => /hair/i.test(m?.name || ''))) return;
+          const si = o.geometry?.attributes?.skinIndex;
+          const sw = o.geometry?.attributes?.skinWeight;
+          if (!si || !sw || !o.skeleton) return;
+          for (let i = 0; i < si.count; i++) {
+            let bi = 0, bw = -1;
+            for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; bi = k; } }
+            if (bw <= 0.001) continue;
+            const bone = o.skeleton.bones?.[si.getComponent(i, bi)];
+            if (bone) hairBones.add(bone);
+          }
+        });
+        const ColliderCtor = sample.constructor;
+        const ShapeCtor = sample.shape.constructor;
+        const addSphere = (boneName, radius) => {
+          const bone = vrm.humanoid.getRawBoneNode(boneName);
+          if (!bone) return;
+          const shape = new ShapeCtor({ radius, offset: new THREE.Vector3(0, 0, 0) });
+          const collider = new ColliderCtor(shape);
+          bone.add(collider);
+          collider.updateWorldMatrix(true, false);
+          hairArmColliders.push(collider);
+        };
+        addSphere('leftShoulder', 0.075);
+        addSphere('rightShoulder', 0.075);
+        addSphere('leftUpperArm', 0.075);
+        addSphere('rightUpperArm', 0.075);
+        addSphere('leftLowerArm', 0.065);
+        addSphere('rightLowerArm', 0.065);
+        if (hairArmColliders.length) {
+          hairArmColliderGroup = { name: 'glassveil_hair_arms', colliders: hairArmColliders };
+          for (const j of springAll) {
+            if (hairBones.has(j.bone)) j.colliderGroups.push(hairArmColliderGroup);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[wallpaper-feiyu] 头发肩臂补充碰撞体创建失败，沿用原有碰撞：', err);
+  }
+  const updateHairArmColliders = () => {
+    for (let i = 0; i < hairArmColliders.length; i++) hairArmColliders[i].updateWorldMatrix(true, false);
+  };
+
   // ── 视线目标（官方 lookAt 驱动眼球） ─────────────────────────────────────
   const gaze = new THREE.Object3D();
   gaze.name = 'WallpaperGazeTarget';
@@ -180,8 +240,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
   const dom = renderer.domElement || null;
   const HOLD_DELAY = 0.50;
   const IDLE_Z = -0.34;
-  const HAND_Z = -0.22;
-  const PRESS_Z = -0.168;
+  const HAND_Z = -0.230;
+  const PRESS_Z = -0.178;
   const LEAN_IN = 1.0;
   const LEAN_OUT = 1.25;
   const FOLLOW_SPEED = 0.20;
@@ -273,10 +333,23 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
   const _qA = new THREE.Quaternion();
   const _qB = new THREE.Quaternion();
   const _qC = new THREE.Quaternion();
+  const _qD = new THREE.Quaternion();
+  const _qE = new THREE.Quaternion();
+  const _qF = new THREE.Quaternion();
+  const _qG = new THREE.Quaternion();
   const _vA = new THREE.Vector3();
   const _vB = new THREE.Vector3();
   const _vC = new THREE.Vector3();
   const _vD = new THREE.Vector3();
+  const _vE = new THREE.Vector3();
+  const IDENTITY_QUAT = new THREE.Quaternion();
+  const _qIdleTilt = new THREE.Quaternion();
+  // 手腕相对前臂的拧转会让袖口顶点一边跟手、一边跟前臂，拧多了就切进手掌。
+  // 把掌心朝向所需的“拧转”分一部分给前臂（手的世界朝向保持不变），
+  // 前臂和袖口一起转，手腕只负责弯，袖口不再扭成一团。
+  const WRIST_TWIST_SHARE = 1.0;
+  // 待机时手腕向兜口内扣一点（绕身体前后轴），让手指退进袋口而肘/上臂仍留在躯干外侧。
+  const IDLE_HAND_TILT = 0.30;
   const _mA = new THREE.Matrix4();
   const _mB = new THREE.Matrix4();
 
@@ -330,9 +403,15 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     const l1 = side === 'l' ? armL1 : armR1;
     const l2 = side === 'l' ? armL2 : armR2;
     const amt = smooth01(armAmount);
+    if (amt < 0.999) {
+      _qIdleTilt.setFromAxisAngle(AZ, -sign * IDLE_HAND_TILT * (1 - amt));
+      rotWorldQ(hand, _qIdleTilt);
+    }
     const S0 = upper.getWorldPosition(new THREE.Vector3());
 
     // 垂臂微弯：手落在肩下方偏前，手肘由 pole 向量自然外弯。
+    // 未抬手时手仍落在原来的兜口位置，靠下面的小角度手腕内扣把手指藏进袋口，
+    // 不再把手和上臂整体往躯干里收，避免袖子附进身体。
     const idle = new THREE.Vector3(S0.x + sign * 0.028, S0.y - 0.158, S0.z + 0.038);
     // 跟随鼠标追随手掌位置；脸部正中央附近留出 MIN_CLEAR_X，避免遮挡五官。
     let hx = st.hand[side].x;
@@ -378,6 +457,21 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
         _qA.setFromRotationMatrix(md);
         const blend = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), _qA, amt);
         rotWorldQ(hand, blend);
+        if (WRIST_TWIST_SHARE > 0) {
+          hand.getWorldQuaternion(_qD);
+          lower.getWorldQuaternion(_qE);
+          _vE.set(0, 1, 0).applyQuaternion(_qE);
+          const twistDot = blend.x * _vE.x + blend.y * _vE.y + blend.z * _vE.z;
+          _qF.set(_vE.x * twistDot, _vE.y * twistDot, _vE.z * twistDot, blend.w);
+          if (_qF.lengthSq() > 1e-8) {
+            _qF.normalize();
+            _qG.copy(IDENTITY_QUAT).slerp(_qF, WRIST_TWIST_SHARE);
+            rotWorldQ(lower, _qG);
+            hand.getWorldQuaternion(_qG);
+            _qG.invert().premultiply(_qD);
+            rotWorldQ(hand, _qG);
+          }
+        }
       }
     }
   }
@@ -718,7 +812,9 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     const wantX = mix(st.bx, xT, 1 - Math.exp(-dt * 3.2));
     st.bx = approach(st.bx, wantX, FOLLOW_SPEED * dt);
 
-    // 两段式 Z：idleZ (-0.34) → handZ (-0.22, 伸手即前移) → pressZ (-0.168, 长按贴窗)。
+    // 两段式 Z：idleZ (-0.34) → handZ (-0.230, 伸手即前移) → pressZ (-0.178, 长按贴窗)。
+    // 后移约 1 cm，给贴窗的手和胸前工牌留出间隙，避免手掌切进工牌；
+    // 取能清开工牌的最小位移，避免把手臂逼得更贴近胸口。
     const reachBoost = 0.026 * handAmt * (1 - st.lean);
     const zT = mix(mix(IDLE_Z, HAND_Z, handAmt), PRESS_Z, st.lean) + reachBoost;
     st.bz = mix(st.bz, zT, 1 - Math.exp(-dt * 7));
@@ -800,6 +896,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     applyExpressions(dt, autoExpr);
     restoreSprings();
     vrm.scene.updateMatrixWorld(true);
+    updateHairArmColliders();
     vrm.update(dt);
     vrm.scene.updateMatrixWorld(true);
     clampSprings();
@@ -871,6 +968,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       exprWeights: { ...st.exprWeights },
       springCount: springGroups || springAll.length,
       springJoints: springAll.length,
+      hairArmColliders: hairArmColliders.length,
+      idleHandTilt: IDLE_HAND_TILT,
     };
   }
 
@@ -900,6 +999,14 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
 
   function dispose() {
     cancelInput();
+    if (hairArmColliderGroup) {
+      for (const j of springAll) {
+        if (j.colliderGroups?.includes(hairArmColliderGroup)) {
+          j.colliderGroups = j.colliderGroups.filter((g) => g !== hairArmColliderGroup);
+        }
+      }
+      for (const c of hairArmColliders) { try { c.parent?.remove(c); } catch (_) { /* noop */ } }
+    }
     if (dom) {
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerdown', onPointerDown);
