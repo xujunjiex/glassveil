@@ -516,11 +516,11 @@ export function createStageManager({ THREE, scene, renderer }) {
 
   async function previewDroppedFiles(files) {
     const all = Array.from(files || []);
-    if (!all.length) return;
+    if (!all.length) return false;
     const rootFile = all.find((f) => /\.(glb|gltf)$/i.test(f.name || ''));
     if (!rootFile) {
       console.info('[stage-loader] 仅支持拖拽 .glb / .gltf 场景文件');
-      return;
+      return false;
     }
     const urls = new Set();
     const fileMap = new Map();
@@ -547,11 +547,11 @@ export function createStageManager({ THREE, scene, renderer }) {
     };
     try {
       const loaded = await loadStage(previewCfg, { fileMap });
-      if (!loaded || loaded.modelUrl !== rootUrl) return;
+      if (!loaded || loaded.modelUrl !== rootUrl) return false;
       // 载入时已贴地；测量当前世界包围盒，给出建议的等比缩放 / 居中参数并即时预览。
       stageRoot.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(stageRoot);
-      if (box.isEmpty()) return;
+      if (box.isEmpty()) return false;
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       const targetHeight = 1.2;
@@ -578,8 +578,10 @@ export function createStageManager({ THREE, scene, renderer }) {
       currentModelUrl = rootUrl;
       console.info('[stage-loader] 已载入拖拽预览：' + rootFile.name + '（尺寸 ' + round(size.x) + ' × ' + round(size.y) + ' × ' + round(size.z) + '）');
       console.info('[stage-loader] 建议 stage-config.json 参数（把文件复制到 ./assets/stage/ 后即可长期使用）：\n' + JSON.stringify({ stage: suggestion }, null, 2));
+      return true;
     } catch (err) {
       console.error('[stage-loader] 拖拽预览失败：', err);
+      return false;
     } finally {
       revokeUrls(urls);
     }
@@ -646,6 +648,7 @@ export function createStageManager({ THREE, scene, renderer }) {
       loadSeq,
     ),
     getDebugState,
+    previewDroppedFiles,
     setDragEnabled,
     dispose,
     stageRoot,

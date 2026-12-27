@@ -75,7 +75,8 @@ function mergeDeep(base, extra) {
 }
 
 const params = new URLSearchParams(location.search);
-const uiEnabled = params.get('ui') === '1' || params.get('ui') === 'true';
+const uiEnabled = true;
+const uiStartHidden = params.get('ui') === '0';
 const stageOverride = (params.get('stage') || '').trim();
 const characterOverride = (params.get('character') || '').trim();
 
@@ -83,6 +84,7 @@ const canvas = document.getElementById('wp-canvas');
 const creditEl = document.getElementById('credit');
 const errEl = document.getElementById('err');
 const uiEl = document.getElementById('ui');
+const uiOpenEl = document.getElementById('ui-open');
 
 const wp = {
   ready: false,
@@ -118,6 +120,14 @@ let root = null;
 let stage = null;
 let rainGlass = null;
 let feiyu = null;
+let baseCharacterUrl = null;
+let baseCharacterCredit = '';
+let characterLoadSeq = 0;
+let characterCreditInput = null;
+let expressionSelectEl = null;
+let expressionPlayBtn = null;
+let expressionClearBtn = null;
+let uiPausedByButton = false;
 
 let audioCtx = null;
 let audioMaster = null;
@@ -375,7 +385,7 @@ let characterCredit = '';
 
 function applyCredit() {
   if (!creditEl) return;
-  const show = view.showCredit && !!characterCredit;
+  const show = view.showCredit && !!characterCredit && !!wp.feiyu;
   creditEl.hidden = !show;
   creditEl.textContent = show ? characterCredit : '';
 }
@@ -421,7 +431,87 @@ async function reloadStage() {
   }
 }
 
-// ── 极简 UI（仅 ?ui=1） ───────────────────────────────────────────────────
+async function restoreDefaultScene() {
+  if (!wp.stage || !wp.config) return false;
+  wp.config.stage.modelUrl = baseStageModelUrl || null;
+  syncUi(true);
+  return reloadStage();
+}
+
+function setUiVisible(open) {
+  if (uiEl) uiEl.hidden = !open;
+  if (uiOpenEl) uiOpenEl.hidden = !!open;
+}
+
+function refreshExpressionOptions() {
+  if (!expressionSelectEl) return;
+  const info = wp.feiyu && wp.feiyu.listExpressions ? wp.feiyu.listExpressions() : null;
+  const names = info && Array.isArray(info.all) ? info.all : [];
+  expressionSelectEl.innerHTML = '';
+  if (!names.length) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = wp.feiyu ? '（无可用表情）' : '（未加载角色）';
+    expressionSelectEl.appendChild(opt);
+    expressionSelectEl.disabled = true;
+    if (expressionPlayBtn) expressionPlayBtn.disabled = true;
+    if (expressionClearBtn) expressionClearBtn.disabled = true;
+    return;
+  }
+  expressionSelectEl.disabled = false;
+  if (expressionPlayBtn) expressionPlayBtn.disabled = false;
+  if (expressionClearBtn) expressionClearBtn.disabled = false;
+  for (const name of names) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    expressionSelectEl.appendChild(opt);
+  }
+  const preferred = ['neutral', 'happy', 'Taffy smiles'].find((n) => names.includes(n));
+  if (preferred) expressionSelectEl.value = preferred;
+}
+
+async function loadCharacter(url, { credit = '', label = '' } = {}) {
+  if (!initialized) return false;
+  const seq = ++characterLoadSeq;
+  if (feiyu && feiyu.dispose) { try { feiyu.dispose(); } catch (_) { /* noop */ } }
+  feiyu = null;
+  wp.feiyu = null;
+  characterCredit = String(credit || '').trim();
+  if (wp.config) {
+    wp.config.character.modelUrl = url || null;
+    wp.config.character.credit = characterCredit;
+  }
+  refreshRuntime();
+  refreshExpressionOptions();
+  if (!url) {
+    setUiStatus('已移除角色模型。');
+    return true;
+  }
+  setUiStatus('角色加载中…');
+  try {
+    const loaded = await createWallpaperFeiyu({
+      THREE, scene, root, cam: camera, renderer, modelUrl: url,
+      onProgress: (p) => { if (seq === characterLoadSeq) setUiStatus(`角色加载中 ${Math.round(p * 100)}%`); },
+    });
+    if (seq !== characterLoadSeq) {
+      if (loaded && loaded.dispose) { try { loaded.dispose(); } catch (_) { /* noop */ } }
+      return false;
+    }
+    feiyu = loaded;
+    wp.feiyu = loaded;
+    refreshRuntime();
+    refreshExpressionOptions();
+    setUiStatus(`角色已加载：${label || String(url).split('/').pop()}`);
+    return true;
+  } catch (err) {
+    console.warn('[wallpaper] 角色模型加载失败：', err);
+    setUiStatus('角色模型加载失败，玻璃仍继续运行（详情见控制台）。');
+    return false;
+  }
+}
+
+// ── 完整交互控制台（默认展开，可收起） ───────────────────────────────────
 function makeUiRow(parent, labelText, htmlFor) {
   const row = document.createElement('div');
   row.className = 'ui-row';
@@ -436,12 +526,11 @@ function makeUiRow(parent, labelText, htmlFor) {
 }
 
 function setupUi() {
-  if (!uiEnabled || uiBuilt || !uiEl) return;
+  if (uiBuilt || !uiEl) return;
   if (!wp.config) return;
   uiBuilt = true;
   const host = document.getElementById('ui-controls');
   if (!host) return;
-  uiEl.hidden = false;
 
   const addRange = (key, labelText, min, max, step, getter, setter, fmt) => {
     const id = 'ui-' + key;
@@ -491,6 +580,28 @@ function setupUi() {
     row.appendChild(input);
     uiRefs.set(key, { type: 'text', input });
   };
+  const addFileRow = (labelText, accept, multiple, onChange) => {
+    const row = document.createElement('div');
+    row.className = 'ui-file-row';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ui-btn';
+    btn.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    if (multiple) input.multiple = true;
+    input.hidden = true;
+    btn.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      if (files.length) onChange(files);
+    });
+    row.append(btn, input);
+    host.appendChild(row);
+    return input;
+  };
 
   addRange('rainDensity', '雨滴密度', 0, 1, 0.01, () => wp.config.glass.rainIntensity, (v) => { wp.config.glass.rainIntensity = v; }, (v) => v.toFixed(2));
   addRange('rainSpeed', '雨滴速度', 0, 2, 0.05, () => wp.config.glass.rainSpeed, (v) => { wp.config.glass.rainSpeed = v; }, (v) => v.toFixed(2));
@@ -509,6 +620,102 @@ function setupUi() {
     view.fpsCap = n <= 0 ? 0 : clamp(n, 15, 240);
   });
   addText('customModel', '自定义 .glb 场景路径');
+  const sceneFileInput = addFileRow('选择场景文件（.glb / .gltf）', '.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp', true, async (files) => {
+    if (!wp.stage || !wp.stage.previewDroppedFiles) { setUiStatus('场景导入器不可用。'); return; }
+    setUiStatus(`正在加载场景文件：${files[0].name}…`);
+    const ok = await wp.stage.previewDroppedFiles(files);
+    setUiStatus(ok ? '场景文件已临时载入；长期使用请复制到 assets/stage/ 并写入 stage-config.json。' : '场景文件未载入，详情见控制台。');
+    syncUi(true);
+  });
+  sceneFileInput.id = 'ui-scene-file';
+  const characterFileInput = addFileRow('选择 VRM 角色文件', '.vrm', false, async (files) => {
+    const file = files[0];
+    const credit = characterCreditInput ? characterCreditInput.value.trim() : characterCredit;
+    const url = URL.createObjectURL(file);
+    setUiStatus(`正在加载角色：${file.name}…`);
+    const ok = await loadCharacter(url, { credit, label: file.name });
+    URL.revokeObjectURL(url);
+    if (ok) setUiStatus(`角色已加载：${file.name}`);
+  });
+  characterFileInput.id = 'ui-character-file';
+
+  {
+    const { row } = makeUiRow(host, '角色署名（按模型许可填写）', 'ui-credit');
+    const input = document.createElement('input');
+    input.id = 'ui-credit';
+    input.type = 'text';
+    input.spellcheck = false;
+    input.placeholder = 'Model: 作者 / 许可要求';
+    input.value = String((wp.config.character && wp.config.character.credit) || '');
+    input.addEventListener('input', () => {
+      characterCredit = input.value.trim();
+      if (wp.config) wp.config.character.credit = characterCredit;
+      if (wp.feiyu) applyCredit();
+    });
+    row.appendChild(input);
+    characterCreditInput = input;
+  }
+
+  {
+    const { row } = makeUiRow(host, '手动表情（角色加载后可用）', 'ui-expression');
+    const select = document.createElement('select');
+    select.id = 'ui-expression';
+    select.disabled = true;
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = '（未加载角色）';
+    select.appendChild(placeholder);
+    row.appendChild(select);
+    expressionSelectEl = select;
+
+    const grid = document.createElement('div');
+    grid.className = 'ui-grid';
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'ui-btn';
+    play.textContent = '播放表情';
+    play.disabled = true;
+    play.addEventListener('click', () => {
+      const name = expressionSelectEl && expressionSelectEl.value;
+      if (!name || !wp.feiyu || !wp.feiyu.playExpression) return;
+      const ok = wp.feiyu.playExpression(name, { weight: 1.0, hold: 2.2 });
+      setUiStatus(ok ? `已播放表情：${name}` : `该角色没有表情「${name}」。`);
+    });
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'ui-btn';
+    clear.textContent = '清除表情';
+    clear.disabled = true;
+    clear.addEventListener('click', () => {
+      if (wp.feiyu && wp.feiyu.clearExpression) wp.feiyu.clearExpression();
+      setUiStatus('已清除手动表情。');
+    });
+    grid.append(play, clear);
+    host.appendChild(grid);
+    expressionPlayBtn = play;
+    expressionClearBtn = clear;
+  }
+
+  {
+    const grid = document.createElement('div');
+    grid.className = 'ui-grid';
+    const pause = document.createElement('button');
+    pause.type = 'button';
+    pause.className = 'ui-btn';
+    pause.textContent = '暂停画面';
+    pause.addEventListener('click', () => {
+      uiPausedByButton = !uiPausedByButton;
+      wp.setPaused(uiPausedByButton);
+      pause.textContent = uiPausedByButton ? '继续画面' : '暂停画面';
+    });
+    const defaultScene = document.createElement('button');
+    defaultScene.type = 'button';
+    defaultScene.className = 'ui-btn';
+    defaultScene.textContent = '恢复默认场景';
+    defaultScene.addEventListener('click', () => { restoreDefaultScene(); });
+    grid.append(pause, defaultScene);
+    host.appendChild(grid);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'ui-actions';
@@ -537,12 +744,15 @@ function setupUi() {
   host.appendChild(uiStatusEl);
 
   const closeBtn = document.getElementById('ui-close');
-  if (closeBtn) closeBtn.addEventListener('click', () => { uiEl.hidden = true; });
+  if (closeBtn) closeBtn.addEventListener('click', () => setUiVisible(false));
+  if (uiOpenEl) uiOpenEl.addEventListener('click', () => setUiVisible(true));
   const applyBtn = document.getElementById('ui-apply-stage');
   if (applyBtn) applyBtn.addEventListener('click', () => applyCustomModelFromUi());
   const resetBtn = document.getElementById('ui-reset');
   if (resetBtn) resetBtn.addEventListener('click', resetUiParameters);
   syncUi(true);
+  refreshExpressionOptions();
+  setUiVisible(!uiStartHidden);
 }
 
 function syncUi(force = false) {
@@ -577,18 +787,30 @@ function applyCustomModelFromUi() {
   reloadStage();
 }
 
-function resetUiParameters() {
+async function resetUiParameters() {
   if (!wp.config || !pristineConfig) return;
-  const beforeModel = wp.config.stage.modelUrl;
   wp.config = deepClone(pristineConfig);
   if (pristineView) {
     view.parallaxScale = pristineView.parallaxScale;
     view.showCredit = pristineView.showCredit;
     view.fpsCap = pristineView.fpsCap;
   }
+  if (characterCreditInput) {
+    characterCreditInput.value = String((wp.config.character && wp.config.character.credit) || '');
+  }
   refreshRuntime();
   syncUi(true);
-  if (wp.config.stage.modelUrl !== beforeModel) reloadStage();
+  await reloadStage();
+  const baseUrl = (wp.config.character && wp.config.character.modelUrl) || null;
+  if ((wp.feiyu && wp.feiyu.modelUrl !== baseUrl) || (!wp.feiyu && baseUrl)) {
+    await loadCharacter(baseUrl, {
+      credit: (wp.config.character && wp.config.character.credit) || '',
+      label: '默认角色',
+    });
+  } else {
+    characterCredit = String((wp.config.character && wp.config.character.credit) || '').trim();
+    refreshRuntime();
+  }
   setUiStatus('已恢复页面初始参数。');
 }
 
@@ -718,6 +940,8 @@ async function boot() {
   const characterCfg = wp.config.character || (wp.config.character = { modelUrl: null, credit: '' });
   const characterUrl = characterOverride || characterCfg.modelUrl || null;
   characterCfg.modelUrl = characterUrl;
+  baseCharacterUrl = characterUrl;
+  baseCharacterCredit = String(characterCfg.credit || '').trim();
 
   if (pendingProps) {
     const queued = pendingProps;
@@ -815,6 +1039,8 @@ async function boot() {
     wp.feiyu = loadedFeiyu;
     characterCredit = String(characterCfg.credit || '').trim();
     if (!characterCredit) console.warn('[wallpaper] character.credit 为空；如角色模型许可要求署名，请在 stage-config.json 中填写。');
+    if (characterCreditInput) characterCreditInput.value = characterCredit;
+    refreshExpressionOptions();
   } else if (characterUrl) {
     setUiStatus('角色模型加载失败；已继续运行玻璃壁纸（详情见控制台）。');
   }
@@ -827,7 +1053,11 @@ async function boot() {
   step(1 / 60);
   initialized = true;
   wp.ready = !!(stage && rainGlass);
-  if (uiEnabled) setUiStatus(wp.ready ? '就绪 · 拖入 .glb / .gltf 可换景' : '');
+  if (uiEnabled) {
+    setUiStatus(wp.ready
+      ? (characterUrl && !wp.feiyu ? '玻璃与雨已就绪；角色未加载（详见控制台）。' : '就绪 · 拖入 .glb / .gltf 可换景')
+      : '');
+  }
   console.info('[wallpaper] ready', wp.ready, 'stage', stage.getDebugState(), 'glass', rainGlass.getInfo(), 'feiyu', wp.feiyu ? wp.feiyu.getDebugState() : null);
   syncRunning();
 }

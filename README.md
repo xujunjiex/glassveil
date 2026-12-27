@@ -1,61 +1,81 @@
 # GlassVeil · 雾幕玻璃
 
-> 擦开雨雾，换上你的场景。
+> 可触摸的互动雨夜玻璃 · 肥鱼 VRM · 完整控制台
 
-可换景的互动雨夜玻璃壁纸：真实滑落雨滴、可擦凝露、硬件景深、雨声白噪，以及一块能拖入 glTF / GLB 的 3D 舞台。
-
-**GlassVeil** is a tactile rain-glass wallpaper: wipe the mist, trace the raindrops, and drop in any glTF/GLB scene. Optional VRM characters are supported.
+**GlassVeil** 是一个纯静态的互动雨夜玻璃项目：擦开凝露、划过雨滴、导入 glTF/GLB 场景，并在完整的交互控制台里与肥鱼 VRM 角色互动。
 
 **Glass**（玻璃）+ **Veil**（薄雾 / 幕布）——一层能被擦开、也能换景的雨夜幕布。
 
-[在线预览](https://xujunjiex.github.io/glassveil/) · [30 秒上手](#30-秒上手) · [导入标准 3D 模型](#导入标准-3d-模型) · [Wallpaper Engine](#wallpaper-engine) · [许可与署名](#许可与署名)
+[在线预览](https://xujunjiex.github.io/glassveil/) · [快速开始](#快速开始) · [完整交互控制台](#完整交互控制台) · [导入模型](#导入模型) · [许可与署名](#许可与署名)
 
-![GlassVeil 预览](./docs/preview.jpg)
+![GlassVeil 控制台预览](./docs/preview.jpg)
 
-*演示搭配了自备 VRM 角色。角色模型不随仓库分发，示例仍按作者要求保留「大肥鱼 打工版 · 木子恶魔」署名。*
+*截图使用本地自备的「大肥鱼 打工版」VRM；模型不随仓库分发，画面按作者要求保留署名。*
+
+## 当前仓库是什么
+
+- 当前 `main` 是 **GlassVeil 互动应用**：我们优化过的玻璃 / 雨渲染、肥鱼角色、模型导入和完整控制台。
+- 原始的参考项目（含原版角色与玩法）在本地 `.ref/`，**不提交**，也不参与运行。
+- 之前的 Wallpaper Engine 打包版本保留在 `wallpaper` 分支，作为后续壁纸计划；当前 `main` 不再以它作为入口。
+- 玻璃、雨滴、控制台和角色代码均来自当前项目自己的工作分支，运行时不依赖 `.ref/`。
 
 ## 特性
 
-- **会回应的玻璃**：按住并慢慢划过玻璃，凝露被擦开、雨滴被带走；配置 VRM 角色后，停留会留下掌温与掌印，雾气再缓慢回凝。
-- **真实雨滴物理**：移植 Codrops RainEffect 的滑动 / 融合 / 尾迹水珠，配合 HDR 半浮点、4x MSAA、硬件深度纹理与景深。
-- **标准 3D 舞台**：`glb` / `gltf` 插拔；支持 `KHR_draco_mesh_compression`、自动落地、统一灯光、PMREM 环境反射；桌面上把模型拖进页面即可即时预览并输出推荐配置。
-- **可选 VRM 角色**：用官方 `@pixiv/three-vrm` 渲染；按住玻璃 0.55 秒角色会靠近，慢拖可与擦雾联动，表情、眨眼、眼球与头部跟随都会生效。控制器还对长发、袖口、工牌与待机插兜做了防穿模修正。**仓库不附带任何角色模型**，由你自备。
-- **壁纸级运行**：无构建步骤、纯静态；适配 Wallpaper Engine Web 项目、属性面板、全局 FPS 与暂停。
-- **克制的界面**：默认只有画面；`?ui=1` 才出现调参浮窗。
+- **会有回应的玻璃**：按住并慢慢划过玻璃，凝露被擦开、雨滴被带走；停留会留下掌温与缓慢回凝的雾。
+- **优化过的雨夜玻璃**：移植 Codrops RainEffect 的滑动 / 融合 / 尾迹水珠，配合 HDR 半浮点、4x MSAA、硬件深度纹理与景深；雾、擦痕、呼气与雨滴共同作用。
+- **肥鱼 VRM 角色**：按住玻璃约 0.55 秒，肥鱼会靠近；表情、眨眼、眼球与头部跟随、举手擦雾、掌印和呼气都会生效。控制器包含头发 / 手臂碰撞、袖口与工牌避让等防穿模处理。
+- **完整交互控制台**：默认展开、可收起；雨量 / 雨速 / 景深 / 雾量 / 视差 / 音频 / FPS，场景与角色导入，表情播放，暂停，恢复默认场景，清空雾气与重置雨滴。
+- **标准 3D 舞台导入**：`glb` / `gltf` 插拔；支持 `KHR_draco_mesh_compression`；文件选择、拖拽或配置路径三种方式。
+- **纯静态**：不需要构建步骤；Chrome / Edge / Firefox / Safari（需要 WebGL 2）。
 
-## 30 秒上手
+## 快速开始
 
-需要能跑 ES Module 的现代浏览器（Chrome / Edge / Firefox / Safari）和 WebGL 2。
+需要能运行 ES Module 的现代浏览器和 WebGL 2。**必须通过 HTTP 打开**，`file://` 会因模块与 `fetch` 限制失败。
 
 ```bash
 git clone https://github.com/xujunjiex/glassveil.git
 cd glassveil
+
+# 模型不随仓库分发。要复现肥鱼角色，把你有权使用的 feiyuke.vrm 放到这里：
+# assets/character/feiyuke.vrm
+
 python -m http.server 8000
 # 打开 http://127.0.0.1:8000/
 ```
 
-必须通过 HTTP 或 Wallpaper Engine 的 Web 运行时打开，`file://` 会因 ES Module / `fetch` 限制而失败。
+> 如果本地 Python 的静态服务器把 `.wasm` 作为错误 MIME 返回，请换成会正确设置 MIME 的静态服务器；Draco 压缩场景需要 `.wasm` 正确加载。
 
 常用地址：
 
 | 地址 | 作用 |
 | --- | --- |
-| `/` | 玻璃 + 雨（默认不加载角色） |
-| `/wallpaper.html` | 兼容旧链接，自动跳转到 `/` 并保留参数 |
-| `/?ui=1` | 显示调参 / 拖拽换景浮窗 |
+| `/` | GlassVeil 互动应用，完整控制台默认展开 |
+| `/?ui=0` | 初始隐藏控制台（右上角「控制台」按钮可重新打开） |
 | `/?stage=./assets/stage/your-scene.glb` | 临时指定 3D 场景 |
 | `/?character=./assets/character/your-avatar.vrm` | 临时指定 VRM 角色 |
 
-默认无角色、无场景时的玻璃状态：
+## 完整交互控制台
 
-![玻璃交互](./docs/glass-only.jpg)
+控制台默认显示在右上角，可用 `×` 收起，再点右上角「控制台」打开。`?ui=0` 可以让它初始隐藏。
 
-## 玻璃交互
+控制台包含：
+
+- **玻璃与雨**：雨滴密度、雨滴速度、背景景深、玻璃薄雾、呼气雾量、视差强度、雨声音量 / 开关、FPS 上限。
+- **场景导入**：选择 `.glb` / `.gltf` 文件临时预览；拖拽到页面；或输入长期场景路径后点「应用场景路径」。
+- **角色导入**：选择 `.vrm` 文件临时加载；角色署名输入框；`显示模型署名` 开关。
+- **角色交互**：角色加载后，可在「手动表情」里选表情并播放 / 清除。
+- **快捷操作**：暂停 / 继续画面、恢复默认场景、清空雾气、重置雨滴、恢复初始参数。
+- **状态提示**：模型加载结果、场景统计与错误信息会显示在控制台底部。
+
+控制台文档里的“临时”导入只作用于当前会话；长期使用请把模型放入 `assets/` 并写入 `stage-config.json`。
+
+## 玻璃与角色交互
 
 - **按住并擦**：在画面上按下并滑动；雾气沿真实雨滴路径被划开，雨滴同步被推走。
-- **停留**：在同一个位置按住，保留掌印 / 掌温记忆，之后慢慢回凝。
-- **角色**（已配置 VRM 时）：按住约 0.55 秒，角色靠近玻璃并切换到放松 / 开心表情；缓慢移动时手掌会跟随；4 秒内连续点按头部 3 次会触发嫌弃 / 避让。
-- **调参**：`?ui=1` 可调雨滴密度、雨速、景深、雾量、视差、雨声、FPS 上限、自定义场景路径，并可一键「清空雾气」或「重置雨滴」。面板参数只作用于当前会话。
+- **停留**：在同一个位置按住，保留掌印 / 掌温记忆，之后雾气慢慢回凝。
+- **肥鱼**：按住约 0.55 秒会靠近玻璃；缓慢移动时手掌与身体跟随；手擦与呼气会清除雾气；按头部的交互会触发嫌弃 / 避让，表情、眨眼和注视持续工作。
+- **表情**：在控制台里用「手动表情」播放角色自带的表情；示例模型里可用 `happy`、`Taffy smiles`、`dislike`、`daze`、`think` 等。
+- **暂停**：控制台里的「暂停画面」会暂停渲染和音频，再点「继续画面」恢复。
 
 运行时调试入口：
 
@@ -67,11 +87,15 @@ window.__wp.feiyu?.getDebugState();        // 角色状态、表情、靠近 / �
 window.__wp.setPaused(true);               // 手动暂停
 ```
 
-## 导入标准 3D 模型
+## 导入模型
 
 ### 场景：glTF 2.0 `.glb` / `.gltf`
 
-**方式 A：长期使用** — 把场景放到 `assets/stage/`，编辑根目录 `stage-config.json`：
+**方式 A：控制台文件选择** — 点「选择场景文件（.glb / .gltf）」，可一次选择 `.gltf` 及其 `.bin` / 贴图。模型会立即替换舞台并临时归一化；控制台会输出建议的 `stage-config.json` 参数。
+
+**方式 B：拖拽** — 打开页面后直接把 `.glb`（或 `.gltf` 与依赖文件）拖进页面；效果与文件选择相同。
+
+**方式 C：长期配置** — 把场景放到 `assets/stage/`，编辑根目录 `stage-config.json`：
 
 ```json
 {
@@ -82,94 +106,71 @@ window.__wp.setPaused(true);               // 手动暂停
     "scale": [1, 1, 1],
     "autoGround": true,
     "castShadow": true,
-    "receiveShadow": true,
-    "envMapUrl": null,
-    "envIntensity": 0.65
+    "receiveShadow": true
   }
 }
 ```
 
-- `.gltf` 的外置 `.bin` / 贴图要放在同目录（或直接使用 `.glb`）。
-- 支持 Draco 压缩几何；**未内置 Meshopt、KTX2 / Basis 与其它进阶解码器**，遇到这类模型请先用 Blender / glTF-Transform 之类工具转成标准 glTF 2.0 或 Draco 再导入。
-- 镜头默认按「玻璃后的人像」取景（`camera.viewH / viewY`）；导入大场景时可能需要同时调整 `stage.position / scale` 或 `camera.viewH`。
+- `.gltf` 的外置 `.bin` / 贴图要放在同目录，或直接使用 `.glb`。
+- 支持 Draco 压缩几何；**未内置 Meshopt、KTX2 / Basis 等进阶解码器**，遇到这类模型请先用工具转成标准 glTF 2.0 或 Draco。
+- 镜头按“玻璃后的人像”取景（`camera.viewH / viewY`）；导入大场景时可按需调整 `stage.position / scale`。
 - 加载失败会在控制台给出原因，并保留占位弧幕，不会让玻璃与雨滴停掉。
 
-**方式 B：即时预览** — 打开页面后直接拖入 `.glb`（`.gltf` 连同依赖一起拖入）。页面会立即换景，并在控制台输出归一化后的 `stage-config.json` 建议参数，照抄到配置即可长期使用。
+**方式 D：临时地址** — `?stage=./assets/stage/your-scene.glb`。
 
-**方式 C：临时** — `?stage=./assets/stage/your-scene.glb`。
+### 角色：肥鱼 VRM / 自定义 VRM
 
-### 角色：可选 VRM
-
-仓库**不包含**角色模型。将你有权使用的 `.vrm` 放到 `assets/character/`，然后编辑 `stage-config.json`：
+仓库**不包含**角色模型。当前 `stage-config.json` 指向：
 
 ```json
 {
   "character": {
-    "modelUrl": "./assets/character/your-avatar.vrm",
-    "credit": "Model: <模型名> · <作者>"
+    "modelUrl": "./assets/character/feiyuke.vrm",
+    "credit": "Model: 大肥鱼 打工版 · 木子恶魔"
   }
 }
 ```
 
-- 也可以在地址栏临时测试：`?character=./assets/character/your-avatar.vrm`。
-- 按住交互 / 表情等功能要求模型自身提供对应的 VRM 表情；没有的表情会被跳过。
-- **请遵守模型自己的许可**。`assets/character/` 下的模型文件已被 `.gitignore` 忽略，避免把有再分发限制的 VRM 误提交。公开演示、截图和再分发前，请核对 VRM meta 里的 `allowRedistribution`、`creditNotation`、`commercialUsage` 等标记，并保留作者要求的署名。
-- 示例：`credit` 不填时左下角不显示署名；如模型许可要求署名，请务必填写。
-
-## Wallpaper Engine
-
-1. 把整个 `glassveil/` 目录复制到 Wallpaper Engine 的 `projects/myprojects/`，例如 `.../projects/myprojects/GlassVeil/`。
-2. 重启 Wallpaper Engine，在「已安装 / Installed」中选择 **GlassVeil · 雾幕玻璃雨夜**；也可在创建壁纸时选择 Web 项目并指向本目录的 `project.json`。
-3. 在属性面板中可调：
-
-| 属性 | 说明 | 默认 |
-| --- | --- | --- |
-| `rain_density` | 雨滴密度 | 0.65 |
-| `rain_speed` | 雨滴速度 | 1.0 |
-| `dof_strength` | 背景景深虚化 | 0.35 |
-| `base_fog` | 玻璃薄雾 | 0.55 |
-| `breath_mist` | 角色呼气哈气雾量 | 0.55 |
-| `parallax` | 视差强度 | 1.0 |
-| `audio_enabled` | 雨声开关 | 关 |
-| `audio_volume` | 雨声音量 | 0.45 |
-| `show_credit` | 显示模型署名 | 开 |
-| `custom_model` | 自定义 `.glb` / `.gltf` 场景路径 | 空 |
-
-`project.json` 的入口文件是 `index.html`。如需给壁纸加自己的 VRM 角色，编辑目录里的 `stage-config.json`（Wallpaper Engine 属性面板没有暴露角色路径）。
+- 要复现肥鱼，把模型放到 `assets/character/feiyuke.vrm`；也可以点控制台的「选择 VRM 角色文件」临时加载，或使用 `?character=...`。
+- 本仓库不提交 `feiyuke.vrm`：模型内嵌许可为 `allowRedistribution = false`。截图中的角色只用于展示，署名保留在左下角。
+- 请遵守模型自己的许可。`assets/character/` 下的模型已被 `.gitignore` 忽略；公开演示、截图与再分发前，请核对 VRM meta 的 `allowRedistribution`、`creditNotation`、`commercialUsage` 等标记。
+- 按住交互 / 表情功能要求模型自带对应 VRM 表情；缺少的表情会跳过。
 
 ## 文件分工
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.html` | 独立壁纸页面；默认纯净，`?ui=1` 才显示浮窗 |
-| `wallpaper.js` | 入口：读配置、相机视差、属性监听、暂停、FPS 上限、渲染循环 |
-| `stage-loader.js` | `GLTFLoader` + Draco、灯光、PMREM 环境、拖拽预览 |
+| `index.html` | GlassVeil 入口页面与完整控制台骨架 |
+| `wallpaper.js` | 应用入口：配置、相机、控制台、场景 / 角色导入、暂停、FPS、渲染循环 |
+| `wallpaper-feiyu.js` | 肥鱼 VRM 接入、IK、表情、眨眼、注视、SpringBone 与防穿模 |
+| `stage-loader.js` | `GLTFLoader` + Draco、灯光、PMREM 环境、文件选择与拖拽预览 |
 | `rain-glass.js` | HDR 场景缓冲、景深、凝露 / 擦雾、雨滴合成 |
 | `codrops-rain.js` | Codrops RainEffect 的雨滴物理移植与雨痕遮罩 |
-| `wallpaper-feiyu.js` | 可选 VRM 角色控制、交互表情、掌印 / 呼气数据与雨声白噪 |
-| `stage-config.json` | 场景、灯光、相机、玻璃、音频与可选角色的默认配置 |
-| `project.json` | Wallpaper Engine Web 壁纸配置与用户属性 |
+| `stage-config.json` | 场景、灯光、相机、玻璃、音频与角色默认配置 |
 | `vendor/` | three.js r184、`@pixiv/three-vrm` 3.7.0 运行包、DRACOLoader 与解码器 |
 | `assets/rain/` | 雨滴纹理（来自 RainEffect） |
-| `assets/stage/` | 放入你自己的 `.glb` / `.gltf` 场景 |
-| `assets/character/` | 放入你自己的 `.vrm` 角色（已被 git 忽略） |
+| `assets/stage/` | 你自己的 `.glb` / `.gltf` 场景 |
+| `assets/character/` | 你自己的 `.vrm` 角色（已被 git 忽略） |
+| `.ref/` | 原版参考项目；只在本地保留，已被 git 忽略 |
+
+`wallpaper.html`、`project.json` 等 Wallpaper Engine 打包文件不在当前 `main`，请到 `wallpaper` 分支查看。
 
 ## 许可与署名
 
-- 本仓库的原创壁纸代码以 **[MIT](./LICENSE)** 发布。
+- 本仓库的原创应用代码以 **[MIT](./LICENSE)** 发布。
 - 第三方组件与素材：
   - [three.js](https://github.com/mrdoob/three.js) r184 — MIT
   - [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) 3.7.0 — MIT
   - [Draco](https://github.com/google/draco) 解码器 — Apache License 2.0
   - [RainEffect](https://github.com/codrops/RainEffect)（Lucas Bebber / Codrops）— 允许集成到项目中，不得原样再发布；本仓库仅把雨滴纹理和算法作为 GlassVeil 管线的一部分使用
   - 条款与完整许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
-- 画面气质与「伸手擦开雨夜玻璃」的原始交互参照：[@meoh-game](https://github.com/meoh-game) 的 *Through the Glass*。GlassVeil 是独立的壁纸模式工程，与原作者无关联。
+- 画面气质与「伸手擦开雨夜玻璃」的原始交互参照：[@meoh-game](https://github.com/meoh-game) 的 *Through the Glass*。原版参考项目只在本地 `.ref/`，不随本仓库分发；GlassVeil 与原作者无关联。
 - **不分发角色模型**：示例中的「大肥鱼 打工版」VRM 内嵌 `allowRedistribution = false`，本仓库不包含该文件或其贴图；截图已保留作者署名。请勿把无再分发许可的模型、贴图或商业字体提交到本仓库。
 
 ## 开发与验证
 
-- 纯静态、无构建依赖；改完 JS 后可直接刷新页面。
-- 语法 / 配置静态检查：
+- 纯静态、无构建依赖；改完 JS 后刷新页面即可。
+- 语法 / 配置检查：
 
 ```bash
 node --check wallpaper.js
@@ -177,8 +178,7 @@ node --check wallpaper-feiyu.js
 node --check stage-loader.js
 node --check rain-glass.js
 node --check codrops-rain.js
-python -m json.tool project.json > /dev/null
-python -m json.tool stage-config.json > /dev/null
+python -m json.tool stage-config.json
 ```
 
-- 2026-12-27 本地实测（headless Chrome，ANGLE / D3D11，**NVIDIA GeForce RTX 4060**）：默认无角色、`?ui=1`、`?stage=Draco GLB`、桌面拖拽 GLB、可选 VRM（按住 2.6 秒触发 `Taffy smiles`）、失效 VRM 回退全部通过；默认页与 VRM 页均为 0 console error / 0 page error / 0 失败请求。另做了角色防穿模检查（头发碰撞体、工牌/手、待机插兜手臂），详见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。
+- 2026-12-27 实测（headless Chrome，**ANGLE / Direct3D 11，NVIDIA GeForce RTX 4060**）：GlassVeil 主应用加载成功；肥鱼 VRM 就绪且署名显示；控制台默认可见，13 行控件 / 文件选择 / 表情 / 暂停 / 收起 / 重新打开全部可用；场景文件选择成功载入 Suzanne（1 mesh / 968 triangles）并可恢复默认场景；角色文件重新导入成功；`?ui=0` 初始隐藏并可重新打开；0 console error / 0 page error / 0 失败请求。详细断言与未覆盖项见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。

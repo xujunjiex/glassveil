@@ -1,7 +1,9 @@
 # 本地角色模型通常有各自的 VRM 许可，不随仓库分发。
 assets/character/*
 !assets/character/README.md
-assets/feiyu/feiyuke.vrm
+
+# 原始参考项目，仅本地留存，不随仓库分发。
+.ref/
 
 # 本地临时文件
 _local/

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>GlassVeil · 雾幕玻璃雨夜</title>
-<meta name="description" content="GlassVeil 雾幕玻璃：可触摸的互动雨夜玻璃壁纸，支持 glTF/GLB 场景与可选 VRM 角色。">
+<meta name="description" content="GlassVeil 雾幕玻璃：可触摸的互动雨夜玻璃、模型导入与肥鱼 VRM 角色。">
 <meta property="og:title" content="GlassVeil · 雾幕玻璃雨夜">
-<meta property="og:description" content="擦开雨雾，换上你的场景。可换景的互动雨夜玻璃壁纸。">
+<meta property="og:description" content="擦开雨雾，换上你的场景。可触摸的互动雨夜玻璃。">
 <meta property="og:type" content="website">
 <style>
   :root { color-scheme: dark; }
@@ -51,6 +51,15 @@
     width: 24px; height: 24px; padding: 0; border-radius: 7px; cursor: pointer; font-size: 17px; line-height: 1;
   }
   #ui-close:hover { background: rgba(160, 200, 230, .12); color: #fff; }
+  #ui-open {
+    position: fixed; z-index: 21; top: 16px; right: 16px;
+    appearance: none; border: 1px solid rgba(150, 195, 225, .24);
+    height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    color: #eef6fa; font: inherit; font-size: 12px; letter-spacing: .04em;
+    background: rgba(8, 16, 24, .74); box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
+    backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  }
+  #ui-open:hover { background: rgba(16, 30, 42, .86); border-color: rgba(150, 195, 225, .42); }
   .ui-row { margin: 0 0 9px; }
   .ui-row > label, .ui-row .ui-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; color: #b9cedb; }
   .ui-row output { color: #eaf4fa; font-variant-numeric: tabular-nums; font-size: 11px; opacity: .86; }
@@ -74,26 +83,34 @@
     color: #dcebf4; height: 29px; padding: 0 10px; border-radius: 8px; cursor: pointer; font: inherit; white-space: nowrap;
   }
   .ui-btn:hover { background: rgba(150, 195, 225, .16); border-color: rgba(150, 195, 225, .34); }
+  .ui-btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
   .ui-actions .ui-btn { flex: 1; }
+  .ui-btn.ui-wide { width: 100%; }
+  .ui-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 9px; }
+  .ui-grid .ui-btn { width: 100%; }
+  .ui-file-row { margin: 0 0 9px; }
+  .ui-file-row input[type="file"] { display: none; }
+  .ui-file-row .ui-btn { width: 100%; }
   kbd { font: 10px ui-monospace, Consolas, monospace; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .08); color: #cfe2ee; }
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<canvas id="wp-canvas" aria-label="玻璃雨夜动态壁纸"></canvas>
+<canvas id="wp-canvas" aria-label="GlassVeil 互动玻璃雨夜画布"></canvas>
 <div id="credit"></div>
-<aside id="ui" hidden aria-label="壁纸调参面板">
+<aside id="ui" aria-label="GlassVeil 交互控制台">
   <div class="ui-head">
-    <strong>GlassVeil Lab</strong>
+    <strong>GlassVeil 控制台</strong>
     <button id="ui-close" type="button" title="关闭面板" aria-label="关闭面板">×</button>
   </div>
   <div id="ui-controls"></div>
-  <p class="ui-note">按住玻璃约 0.55 秒，已配置的 VRM 角色会轻轻靠近。把 <span>.glb</span> / <span>.gltf</span> 拖进页面可即时预览换景，控制台会输出建议的 <span>stage-config.json</span> 参数；本面板仅在 <kbd>?ui=1</kbd> 时出现，参数只作用于当前会话。</p>
+  <p class="ui-note">按住玻璃约 0.55 秒，已配置的肥鱼角色会轻轻靠近；移动指针可擦雾。把 <span>.glb</span> / <span>.gltf</span> 拖进页面或点“选择场景文件”可即时换景。控制台默认展开，按 × 可收起，右上角“控制台”可重新打开；未写入配置的预览只作用于当前会话。</p>
   <div class="ui-actions">
     <button class="ui-btn" id="ui-reset" type="button">恢复初始参数</button>
     <button class="ui-btn" id="ui-apply-stage" type="button">应用场景路径</button>
   </div>
 </aside>
+<button id="ui-open" type="button" title="打开控制台" aria-label="打开控制台" hidden>控制台</button>
 <div id="err" role="alert" hidden></div>
 <script type="module" src="./wallpaper.js"></script>
 </body>

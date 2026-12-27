@@ -51,7 +51,7 @@
     "volume": 0.45
   },
   "character": {
-    "modelUrl": null,
-    "credit": ""
+    "modelUrl": "./assets/character/feiyuke.vrm",
+    "credit": "Model: 大肥鱼 打工版 · 木子恶魔"
   }
 }
