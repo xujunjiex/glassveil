@@ -3,6 +3,7 @@
 // 仅保留 surprise（星星眼震惊）与 ❤️（爱心眼）为显式 API 备用，不自动触发。
 // modelUrl 由 stage-config.json 的 character.modelUrl 传入；不写死任何模型路径。
 import { GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/vrm-runtime.min.js';
+import { CONTACT } from './glass-settings.js';
 
 const ACTIVE_POOL = ['neutral', 'blink', 'happy', 'Taffy smiles', 'dislike', 'daze', 'think'];
 const NO_SHADOW_MATERIALS = new Set(['expression', 'I love big fat fish']);
@@ -81,6 +82,93 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
         dirty = true;
       }
       if (dirty) tex.needsUpdate = true;
+    }
+  }
+
+  // ── 真实几何接触遮罩 ──────────────────────────────────────────────────────
+  // 用同一套可见蒙皮几何写一张 world-Z 遮罩：手、手指、前臂等贴到玻璃附近时
+  // 会按照真实轮廓擦雾，不再用屏幕空间掌心圆近似。
+  const contactUniforms = {
+    uContactNear: { value: CONTACT.nearZ },
+    uContactFar: { value: CONTACT.farZ },
+  };
+  const contactMaterial = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: contactUniforms,
+    vertexShader: /* glsl */`
+      #include <common>
+      #include <morphtarget_pars_vertex>
+      #include <skinning_pars_vertex>
+      varying float vContactZ;
+      void main() {
+        #include <begin_vertex>
+        #include <morphtarget_vertex>
+        #include <skinbase_vertex>
+        #include <skinning_vertex>
+        vec4 worldPos = modelMatrix * vec4(transformed, 1.0);
+        vContactZ = worldPos.z;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      uniform float uContactNear;
+      uniform float uContactFar;
+      varying float vContactZ;
+      layout(location = 0) out vec4 fragColor;
+      void main() {
+        float c = smoothstep(uContactNear, uContactFar, vContactZ);
+        fragColor = vec4(c, 0.0, 0.0, 1.0);
+      }
+    `,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    fog: false,
+  });
+  const _contactPrevClear = new THREE.Color();
+  let contactWarned = false;
+
+  function renderContactMask(target, camera, renderer) {
+    if (!renderer || !target || !camera) return;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevOverride = scene.overrideMaterial;
+    const prevBackground = scene.background;
+    const prevClearColor = renderer.getClearColor(_contactPrevClear);
+    const prevClearAlpha = renderer.getClearAlpha();
+    const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : null;
+    const hidden = [];
+    try {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0x000000, 1);
+      renderer.autoClear = false;
+      renderer.clear(true, true, true);
+      if (!root.visible) return;
+      for (const child of scene.children) {
+        if (child !== root && child.visible) {
+          child.visible = false;
+          hidden.push(child);
+        }
+      }
+      scene.background = null;
+      scene.overrideMaterial = contactMaterial;
+      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+      renderer.render(scene, camera);
+    } catch (err) {
+      if (!contactWarned) {
+        contactWarned = true;
+        console.warn('[wallpaper-feiyu] 接触遮罩渲染失败：', err);
+      }
+    } finally {
+      for (const child of hidden) child.visible = true;
+      scene.background = prevBackground;
+      scene.overrideMaterial = prevOverride;
+      if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
+      renderer.autoClear = prevAutoClear;
+      renderer.setRenderTarget(prevTarget);
     }
   }
 
@@ -970,6 +1058,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       springJoints: springAll.length,
       hairArmColliders: hairArmColliders.length,
       idleHandTilt: IDLE_HAND_TILT,
+      contactNearZ: CONTACT.nearZ,
+      contactFarZ: CONTACT.farZ,
     };
   }
 
@@ -1023,6 +1113,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     if (VRMUtils && typeof VRMUtils.deepDispose === 'function') {
       try { VRMUtils.deepDispose(vrm.scene); } catch (_) { /* noop */ }
     }
+    try { contactMaterial.dispose(); } catch (_) { /* noop */ }
     overrides.clear();
   }
 
@@ -1039,6 +1130,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     update,
     cancelInput,
     dispose,
+    renderContactMask,
     getDebugState,
     getBreathMist,
     getPalmScreenPos,

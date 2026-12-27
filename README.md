@@ -21,10 +21,12 @@
 
 ## 特性
 
-- **会有回应的玻璃**：按住并慢慢划过玻璃，凝露被擦开、雨滴被带走；停留会留下掌温与缓慢回凝的雾。
+- **会有回应的玻璃**：按住并慢慢划过玻璃，凝露被擦开、雨滴被带走；停留会留下掌温与缓慢回凝的雾；鼠标擦除范围可在控制台单独调（10–90 mm，默认 28 mm）。
+- **可读的雨夜背景**：默认舞台是项目自写的程序化雨夜淋浴间（釉面砖、雨窗、淋浴杆 / 花洒、置物槽与暖灯）。擦开凝露后能读出背景细节；运行时不使用原版参考项目的背景代码或贴图。
 - **优化过的雨夜玻璃**：移植 Codrops RainEffect 的滑动 / 融合 / 尾迹水珠，配合 HDR 半浮点、4x MSAA、硬件深度纹理与景深；雾、擦痕、呼气与雨滴共同作用。
-- **肥鱼 VRM 角色**：按住玻璃约 0.55 秒，肥鱼会靠近；表情、眨眼、眼球与头部跟随、举手擦雾、掌印和呼气都会生效。控制器包含头发 / 手臂碰撞、袖口与工牌避让等防穿模处理。
-- **完整交互控制台**：默认展开、可收起；雨量 / 雨速 / 景深 / 雾量 / 视差 / 音频 / FPS，场景与角色导入，表情播放，暂停，恢复默认场景，清空雾气与重置雨滴。
+- **真实几何接触**：肥鱼 VRM 的可见蒙皮几何会每帧写入世界 Z 接触遮罩；手掌、手指贴近玻璃时按真实轮廓擦除雾气并烘干接触区水珠，与鼠标擦除是两条独立通道；不再用单个屏幕掌心圆近似。
+- **肥鱼 VRM 角色**：按住玻璃约 0.55 秒，肥鱼会靠近；表情、眨眼、眼球与头部跟随、举手贴玻璃、接触擦雾和呼气都会生效。控制器包含头发 / 手臂碰撞、袖口与工牌避让等防穿模处理。
+- **完整交互控制台**：默认展开、可收起；雨量 / 雨速 / 景深 / 雾量 / 鼠标擦除范围 / 视差 / 音频 / FPS，场景与角色导入，表情播放，暂停，恢复默认场景，清空雾气与重置雨滴。
 - **标准 3D 舞台导入**：`glb` / `gltf` 插拔；支持 `KHR_draco_mesh_compression`；文件选择、拖拽或配置路径三种方式。
 - **纯静态**：不需要构建步骤；Chrome / Edge / Firefox / Safari（需要 WebGL 2）。
 
@@ -60,7 +62,7 @@ python -m http.server 8000
 
 控制台包含：
 
-- **玻璃与雨**：雨滴密度、雨滴速度、背景景深、玻璃薄雾、呼气雾量、视差强度、雨声音量 / 开关、FPS 上限。
+- **玻璃与雨**：雨滴密度、雨滴速度、背景景深、玻璃薄雾、鼠标擦除范围（10–90 mm，默认 28 mm）、呼气雾量、视差强度、雨声音量 / 开关、FPS 上限。
 - **场景导入**：选择 `.glb` / `.gltf` 文件临时预览；拖拽到页面；或输入长期场景路径后点「应用场景路径」。
 - **角色导入**：选择 `.vrm` 文件临时加载；角色署名输入框；`显示模型署名` 开关。
 - **角色交互**：角色加载后，可在「手动表情」里选表情并播放 / 清除。
@@ -72,8 +74,10 @@ python -m http.server 8000
 ## 玻璃与角色交互
 
 - **按住并擦**：在画面上按下并滑动；雾气沿真实雨滴路径被划开，雨滴同步被推走。
+- **鼠标擦除范围**：控制台滑块从 10 mm 到 90 mm，默认 28 mm；数值显示为毫米，并即时作用于擦雾与雨滴带离半径。
 - **停留**：在同一个位置按住，保留掌印 / 掌温记忆，之后雾气慢慢回凝。
-- **肥鱼**：按住约 0.55 秒会靠近玻璃；缓慢移动时手掌与身体跟随；手擦与呼气会清除雾气；按头部的交互会触发嫌弃 / 避让，表情、眨眼和注视持续工作。
+- **鼠标与角色是两套擦除通道**：鼠标线段擦除和角色几何接触可以同时工作，也可以各自独立触发。角色接触来自 VRM 可见网格逐像素写入的接触遮罩；关闭鼠标擦除后，手 / 手指贴近玻璃仍会按真实轮廓擦雾。接触区内的雨滴水珠也会被同步烘干。
+- **肥鱼**：按住约 0.55 秒会靠近玻璃；缓慢移动时手掌与身体跟随；接触擦雾与呼气会清除、增厚雾气；按头部的交互会触发嫌弃 / 避让，表情、眨眼和注视持续工作。
 - **表情**：在控制台里用「手动表情」播放角色自带的表情；示例模型里可用 `happy`、`Taffy smiles`、`dislike`、`daze`、`think` 等。
 - **暂停**：控制台里的「暂停画面」会暂停渲染和音频，再点「继续画面」恢复。
 
@@ -114,7 +118,7 @@ window.__wp.setPaused(true);               // 手动暂停
 - `.gltf` 的外置 `.bin` / 贴图要放在同目录，或直接使用 `.glb`。
 - 支持 Draco 压缩几何；**未内置 Meshopt、KTX2 / Basis 等进阶解码器**，遇到这类模型请先用工具转成标准 glTF 2.0 或 Draco。
 - 镜头按“玻璃后的人像”取景（`camera.viewH / viewY`）；导入大场景时可按需调整 `stage.position / scale`。
-- 加载失败会在控制台给出原因，并保留占位弧幕，不会让玻璃与雨滴停掉。
+- 加载失败会在控制台给出原因，并保留自写的程序化雨夜淋浴间背景，不会让玻璃与雨滴停掉。
 
 **方式 D：临时地址** — `?stage=./assets/stage/your-scene.glb`。
 
@@ -143,9 +147,11 @@ window.__wp.setPaused(true);               // 手动暂停
 | `index.html` | GlassVeil 入口页面与完整控制台骨架 |
 | `wallpaper.js` | 应用入口：配置、相机、控制台、场景 / 角色导入、暂停、FPS、渲染循环 |
 | `wallpaper-feiyu.js` | 肥鱼 VRM 接入、IK、表情、眨眼、注视、SpringBone 与防穿模 |
-| `stage-loader.js` | `GLTFLoader` + Draco、灯光、PMREM 环境、文件选择与拖拽预览 |
-| `rain-glass.js` | HDR 场景缓冲、景深、凝露 / 擦雾、雨滴合成 |
+| `stage-loader.js` | `GLTFLoader` + Draco、灯光、PMREM 环境、自写程序化雨夜背景、文件选择与拖拽预览 |
+| `rain-glass.js` | HDR 场景缓冲、景深、凝露 / 擦雾、角色几何接触遮罩、雨滴合成 |
 | `codrops-rain.js` | Codrops RainEffect 的雨滴物理移植与雨痕遮罩 |
+| `glass-settings.js` | 鼠标擦除范围与角色接触阈值等共享参数（浏览器模块与 Node 单测共用） |
+| `tests/` | `node --test` 参数 / 接触阈值单测 |
 | `stage-config.json` | 场景、灯光、相机、玻璃、音频与角色默认配置 |
 | `vendor/` | three.js r184、`@pixiv/three-vrm` 3.7.0 运行包、DRACOLoader 与解码器 |
 | `assets/rain/` | 雨滴纹理（来自 RainEffect） |
@@ -178,8 +184,13 @@ node --check wallpaper-feiyu.js
 node --check stage-loader.js
 node --check rain-glass.js
 node --check codrops-rain.js
+node --check glass-settings.js
 python -m json.tool stage-config.json
+node --test tests/glass-settings.test.mjs
 ```
 
-- 2026-12-27 本地实测（headless Chrome，**ANGLE / Direct3D 11，NVIDIA GeForce RTX 4060**，带本地 `assets/character/feiyuke.vrm`）：GlassVeil 主应用加载成功；肥鱼 VRM 就绪且署名显示；控制台默认可见，13 行控件 / 文件选择 / 表情 / 暂停 / 收起 / 重新打开全部可用；场景文件选择成功载入 Suzanne（1 mesh / 968 triangles）并可恢复默认场景；角色文件重新导入成功；`?ui=0` 初始隐藏并可重新打开；0 console error / 0 page error / 0 失败请求。
+- 2026-12-27 本地实测（headless Chrome，**ANGLE / Direct3D 11，NVIDIA GeForce RTX 4060**，带本地 `assets/character/feiyuke.vrm`）：GlassVeil 主应用加载成功；肥鱼 VRM 就绪且署名显示；控制台默认可见，14 行控件（含新增「鼠标擦除范围」）/ 文件选择 / 表情 / 暂停 / 收起 / 重新打开全部可用；场景文件选择成功载入 Suzanne（1 mesh / 968 triangles）并可恢复默认场景；角色文件重新导入成功；`?ui=0` 初始隐藏并可重新打开；0 console error / 0 page error / 0 失败请求。
+- 2026-12-27 本轮修复实测（同一 headless Chrome / NVIDIA RTX 4060，`_runlogs/glassveil/verify-fix.mjs`）：鼠标擦除滑块默认 28 mm，改为 50 mm 后 `config` / `rainGlass.params` / 实际传给 `setStroke` 的半径均为 `0.05`；禁用鼠标擦除后，按住玻璃可生成独立的角色几何接触遮罩（720×450 中 3247 个强接触像素，手 / 指轮廓 BBox `[99,127]–[228,276]`）。验证图见 [docs/verify-fix-sheet.jpg](./docs/verify-fix-sheet.jpg)，完整断言见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。
 - 公开仓库**不提交 VRM**：不带本地模型打开 GitHub Pages 时，玻璃、雨与控制台仍就绪，控制台显示「角色未加载」并产生一次预期的模型 404；放入 `assets/character/feiyuke.vrm` 后即可显示肥鱼。详细断言与未覆盖项见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。
+
+![背景 / 鼠标擦除范围 / 角色几何接触验证图](./docs/verify-fix-sheet.jpg)

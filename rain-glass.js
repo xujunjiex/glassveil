@@ -2,6 +2,7 @@
 // 场景先渲染到 HalfFloat 4x MSAA + resolveDepthBuffer 的 sceneRT；雨滴由 codrops-rain.js
 // 输出 waterTex / clearTex；擦雾、掌印与哈气在 half-res fogA/fogB 里持久演化。
 import { createCodropsRainSim } from './codrops-rain.js';
+import { STROKE, CONTACT } from './glass-settings.js';
 
 const postVertex = /* glsl */`
 out vec2 vUv;
@@ -21,6 +22,8 @@ uniform sampler2D uPrev;
 uniform sampler2D uDropClear;
 uniform vec2 uFogTexel;
 uniform vec2 uGlassDim;
+uniform sampler2D uContact;
+uniform float uContactOn;
 uniform float uDt;
 uniform float uBaseFog;
 uniform float uFogSync;
@@ -67,7 +70,7 @@ void main() {
   vec4 nD = texture(uPrev, vUv - vec2(0.0, uFogTexel.y));
   vec4 nU = texture(uPrev, vUv + vec2(0.0, uFogTexel.y));
   float nb = (nL.r + nR.r + nD.r + nU.r) * 0.25;
-  fog += (nb - fog) * (1.0 - exp(-dt * 4.5));
+  fog += (nb - fog) * (1.0 - exp(-dt * ${STROKE.diffusion.toFixed(2)}));
 
   // 2) Slowly refog toward base; wiped / palm-printed cells keep their memory and refog much slower.
   //    uFogSync boosts convergence briefly right after the user drags the base_fog slider.
@@ -78,19 +81,29 @@ void main() {
   fog += (uBaseFog - fog) * (1.0 - exp(-refogRate * dt));
   pr = max(0.0, pr - dt * 0.10);
 
-  // 3) Finger stroke: erases fog cleanly and records wiped memory.
+  // 3) Mouse/finger stroke: narrow reference-style mask with a slightly irregular edge.
   if (uStrokeOn > 0.5) {
     vec2 pM = vUv * uGlassDim;
     vec2 aM = uStroke.xy * uGlassDim;
     vec2 bM = uStroke.zw * uGlassDim;
-    float d = segmentDistance(pM, aM, bM);
     float radM = max(0.0001, uStrokeRad * uGlassDim.y);
-    float m = smoothstep(radM, radM * 0.42, d);
-    fog = min(fog, 1.0 - 0.97 * m);
-    pr = max(pr, m * 0.88);
+    float edge = (vnoise(pM * 180.0 + vec2(2.7, 9.1)) - 0.5) * ${STROKE.noise.toFixed(3)};
+    float d = segmentDistance(pM, aM, bM) + edge;
+    float m = smoothstep(radM, radM * ${STROKE.featherInnerRatio.toFixed(2)}, d);
+    fog = min(fog, 1.0 - ${STROKE.erase.toFixed(2)} * m);
+    pr = max(pr, m * ${STROKE.memory.toFixed(2)});
   }
 
-  // 4) Palm contact: moving/pressing palm clears fog along its real hand path.
+  // 3b) Real character geometry contact. This is an independent channel from the
+  // mouse stroke: any visible hand/finger/forearm that reaches the pane erases fog.
+  if (uContactOn > 0.5) {
+    float ct = texture(uContact, vUv).r;
+    float c = smoothstep(${CONTACT.wipeLow.toFixed(2)}, ${CONTACT.wipeHigh.toFixed(2)}, ct);
+    fog = min(fog, 1.0 - ${CONTACT.erase.toFixed(3)} * c);
+    pr = max(pr, c * ${CONTACT.memory.toFixed(2)});
+  }
+
+  // 4) Palm contact (legacy fallback): moving/pressing palm clears fog along its real hand path.
   if (uPalm.z > 0.001) {
     vec2 pM = vUv * uGlassDim;
     vec2 cM = uPalm.xy * uGlassDim;
@@ -138,6 +151,8 @@ layout(location = 0) out vec4 fragColor;
 
 uniform sampler2D uCol;
 uniform sampler2D uDepth;
+uniform sampler2D uContact;
+uniform float uContactOn;
 uniform sampler2D uWaterMap;
 uniform sampler2D uFog;
 uniform sampler2D uNoise;
@@ -275,10 +290,17 @@ void main() {
 
   // 3) Smooth refractive water-map lens + Fresnel rim + crisp specular highlights.
   vec4 cur = texture(uWaterMap, uv);
-  float alpha = smoothstep(0.08, 0.58, cur.a);
+  float alphaBase = smoothstep(0.08, 0.58, cur.a);
   float sOffY = (1.5 + cur.b * 4.5) / max(uRes.y, 1.0);
   float ba = texture(uWaterMap, clamp(uv + vec2(0.0, sOffY), vec2(0.002), vec2(0.998))).a;
-  float shadow = smoothstep(0.22, 0.80, ba) * (1.0 - alpha) * smoothstep(0.20, 0.85, cur.b) * 0.24;
+  // The same character-contact mask that wipes fog also dries water beads
+  // under a hand, matching the reference's "touch clears the pane" read.
+  float contactDry = 1.0;
+  if (uContactOn > 0.5) {
+    contactDry = 1.0 - smoothstep(${CONTACT.wipeLow.toFixed(2)}, ${CONTACT.wipeHigh.toFixed(2)}, texture(uContact, uv).r);
+  }
+  float alpha = alphaBase * contactDry;
+  float shadow = smoothstep(0.22, 0.80, ba) * (1.0 - alphaBase) * smoothstep(0.20, 0.85, cur.b) * 0.24 * contactDry;
   bgCol *= 1.0 - shadow;
 
   vec3 col = bgCol;
@@ -425,8 +447,11 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     write: null,
   };
 
-  const stroke = { active: false, wasActive: false, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5, radius: 0.055 };
+  const stroke = { active: false, wasActive: false, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5, radius: STROKE.defaultRadius };
   const palm = { u: 0.5, v: 0.5, strength: 0, radius: 0.075 };
+  let contactSource = null;
+  let contactRT = null;
+  let contactWarned = false;
   let breathX = 0.5;
   let breathY = 0.5;
   let breathBase = 0.0;
@@ -437,6 +462,7 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     rainSpeed: 1.0,
     refractStrength: 0.045,
     baseFog: 0.55,
+    strokeRadius: STROKE.defaultRadius,
     breathMistStrength: 0.55,
     dofStart: 0.55,
     dofEnd: 2.6,
@@ -446,6 +472,8 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
   const uniforms = {
     uCol: { value: null },
     uDepth: { value: null },
+    uContact: { value: null },
+    uContactOn: { value: 0 },
     uWaterMap: { value: rainSim.waterTex },
     uFog: { value: null },
     uNoise: { value: noiseTex },
@@ -468,13 +496,15 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     uDropClear: { value: rainSim.clearTex },
     uFogTexel: { value: new THREE.Vector2(1, 1) },
     uGlassDim: { value: new THREE.Vector2(1, 1) },
+    uContact: { value: null },
+    uContactOn: { value: 0 },
     uDt: { value: 0 },
     uBaseFog: { value: params.baseFog },
     uFogSync: { value: 0 },
     uTime: { value: 0 },
     uStroke: { value: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) },
     uStrokeOn: { value: 0 },
-    uStrokeRad: { value: 0.055 },
+    uStrokeRad: { value: STROKE.defaultRadius },
     uPalm: { value: new THREE.Vector4(0.5, 0.5, 0, 0.075) },
     uMouth: { value: new THREE.Vector3(0.5, 0.5, 0) },
   };
@@ -597,6 +627,44 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     fogTargets.h = 0;
   }
 
+  function makeContactRT(w, h) {
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    });
+    if (THREE.NoColorSpace !== undefined) rt.texture.colorSpace = THREE.NoColorSpace;
+    rt.texture.name = 'GlassVeilContact';
+    return rt;
+  }
+
+  function disposeContactTarget() {
+    if (contactRT) {
+      try { contactRT.dispose(); } catch (_) { /* noop */ }
+      contactRT = null;
+    }
+    fogUniforms.uContact.value = null;
+    fogUniforms.uContactOn.value = 0;
+  }
+
+  function ensureContactTarget() {
+    if (!contactSource) {
+      disposeContactTarget();
+      return;
+    }
+    const fw = fogTargets.w || Math.max(1, Math.floor(W / 2));
+    const fh = fogTargets.h || Math.max(1, Math.floor(H / 2));
+    if (!fw || !fh) return;
+    if (contactRT && contactRT.width === fw && contactRT.height === fh) return;
+    disposeContactTarget();
+    contactRT = makeContactRT(fw, fh);
+    fogUniforms.uContact.value = contactRT.texture;
+  }
+
   function fillFogTargets(fogValue, memoryValue = 0) {
     if (disposed || !fogTargets.a || !fogTargets.b) return;
     const prevTarget = renderer.getRenderTarget();
@@ -669,6 +737,7 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     uniforms.uFog.value = fogTargets.read ? fogTargets.read.texture : null;
     uniforms.uWaterMap.value = rainSim.waterTex;
     fogUniforms.uDropClear.value = rainSim.clearTex;
+    if (contactSource) ensureContactTarget();
   }
 
   function setParams(glassCfg = {}) {
@@ -681,6 +750,10 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
       const nextFog = clamp(num(c.baseFog, params.baseFog), 0, 1);
       if (Math.abs(nextFog - params.baseFog) > 0.005) fogSyncTimer = 0.75;
       params.baseFog = nextFog;
+    }
+    if (c.strokeRadius != null) {
+      params.strokeRadius = clamp(num(c.strokeRadius, params.strokeRadius), STROKE.minRadius, STROKE.maxRadius);
+      stroke.radius = params.strokeRadius;
     }
     if (c.breathMistStrength != null) params.breathMistStrength = clamp(num(c.breathMistStrength, params.breathMistStrength), 0, 1.5);
     if (c.dofStart != null) params.dofStart = Math.max(0, num(c.dofStart, params.dofStart));
@@ -707,16 +780,25 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     syncBreathUniform();
   }
 
-  function setStroke(u0, v0, u1, v1, active, radius = 0.055) {
+  function setStroke(u0, v0, u1, v1, active, radius = params.strokeRadius) {
     if (disposed) return;
     stroke.u0 = clamp(num(u0, 0.5), 0, 1);
     stroke.v0 = clamp(num(v0, 0.5), 0, 1);
     stroke.u1 = clamp(num(u1, 0.5), 0, 1);
     stroke.v1 = clamp(num(v1, 0.5), 0, 1);
-    stroke.radius = clamp(num(radius, 0.055), 0.005, 0.30);
+    stroke.radius = clamp(num(radius, params.strokeRadius), STROKE.minRadius, STROKE.maxRadius);
     stroke.active = !!active;
     if (stroke.active && !stroke.wasActive) wipeCount++;
     stroke.wasActive = stroke.active;
+  }
+
+  // Optional character contact source. The callback renders a world-space
+  // contact mask into the target; it must restore renderer and scene state.
+  function setContactSource(fn) {
+    if (disposed) return;
+    contactSource = typeof fn === 'function' ? fn : null;
+    if (!contactSource) disposeContactTarget();
+    else ensureContactTarget();
   }
 
   function setPalmContact(u, v, strength, radius = 0.075) {
@@ -820,8 +902,28 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
       renderer.setRenderTarget(sceneRT);
       renderer.render(scene, camera);
 
+      // Real character geometry -> world-Z contact mask (independent of mouse stroke).
+      if (contactSource && contactRT) {
+        try {
+          contactSource(contactRT, camera, renderer);
+          fogUniforms.uContact.value = contactRT.texture;
+          fogUniforms.uContactOn.value = 1;
+        } catch (err) {
+          if (!contactWarned) {
+            contactWarned = true;
+            console.warn('[rain-glass] 角色接触遮罩回调失败：', err);
+          }
+          fogUniforms.uContactOn.value = 0;
+        }
+      } else {
+        fogUniforms.uContact.value = null;
+        fogUniforms.uContactOn.value = 0;
+      }
+
       // Fog ping-pong -> final composite with Codrops RainEffect water map.
       renderFogPass();
+      uniforms.uContact.value = fogUniforms.uContact.value;
+      uniforms.uContactOn.value = fogUniforms.uContactOn.value;
       uniforms.uFog.value = fogTargets.read ? fogTargets.read.texture : null;
       uniforms.uWaterMap.value = rainSim.waterTex;
       uniforms.uCol.value = sceneRT.texture;
@@ -839,6 +941,7 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     disposed = true;
     disposeSceneRT();
     disposeFogTargets();
+    disposeContactTarget();
     try { rainSim.dispose(); } catch (_) { /* noop */ }
     try { noiseTex.dispose(); } catch (_) { /* noop */ }
     try { fsGeo.dispose(); } catch (_) { /* noop */ }
@@ -847,11 +950,15 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     try { fillMat.dispose(); } catch (_) { /* noop */ }
     uniforms.uCol.value = null;
     uniforms.uDepth.value = null;
+    uniforms.uContact.value = null;
+    uniforms.uContactOn.value = 0;
     uniforms.uWaterMap.value = null;
     uniforms.uFog.value = null;
     uniforms.uNoise.value = null;
     fogUniforms.uPrev.value = null;
     fogUniforms.uDropClear.value = null;
+    fogUniforms.uContact.value = null;
+    fogUniforms.uContactOn.value = 0;
   }
 
   setParams(params);
@@ -862,6 +969,7 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
     setBreathMist,
     setStroke,
     setPalmContact,
+    setContactSource,
     clearFog,
     resetRain,
     render,
@@ -884,6 +992,9 @@ export function createRainGlassPipeline({ THREE, renderer, cam }) {
         logicalH: stats.logicalH,
         wipeCount,
         fogAmountTarget: params.baseFog,
+        contactAttached: !!contactSource,
+        contactWidth: contactRT ? contactRT.width : 0,
+        contactHeight: contactRT ? contactRT.height : 0,
         params: { ...params },
       };
     },

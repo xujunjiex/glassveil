@@ -41,6 +41,7 @@
     "rainSpeed": 1.0,
     "refractStrength": 0.045,
     "baseFog": 0.55,
+    "strokeRadius": 0.028,
     "breathMistStrength": 0.55,
     "dofStart": 0.55,
     "dofEnd": 2.6,

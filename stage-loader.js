@@ -1,5 +1,5 @@
 // 声明式舞台加载器：PBR .glb/.gltf 插拔 + 统一灯光 + PMREM 环境 + 桌面拖拽预览。
-// 舞台占位态只保留一层极克制的暗夜空气散光弧幕，不手搓任何假建筑。
+// 无外部场景时显示本项目自写的雨夜淋浴间背景；它只是玻璃后方的自发光绘景。
 // 支持 Draco 压缩的 glTF（KHR_draco_mesh_compression），解码器随仓库分发。
 import { GLTFLoader } from './vendor/vrm-runtime.min.js';
 import { DRACOLoader } from './vendor/DRACOLoader.js';
@@ -303,53 +303,171 @@ export function createStageManager({ THREE, scene, renderer }) {
 
   function getProceduralRT() { return getProceduralEnv(); }
 
-  // ── 占位弧幕（纯渐变，无任何几何装饰） ───────────────────────────────────
+  // ── 雨夜淋浴间背景 ────────────────────────────────────────────────────────
+  // 自写的程序化绘景：釉面砖、左窗、淋浴杆 / 花洒、右侧置物槽与暖灯。
+  // 它是「玻璃后面有什么」的可读细节来源；没有引入参考项目的 shader 或贴图。
   function addBackdrop() {
     if (backdrop) return;
-    const geo = new THREE.SphereGeometry(9, 64, 40);
+    const geo = new THREE.PlaneGeometry(9, 7);
     const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       toneMapped: false,
       vertexShader: /* glsl */`
-        varying vec3 vDir;
+        varying vec3 vWorld;
         void main() {
-          vDir = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vWorld = world.xyz;
+          gl_Position = projectionMatrix * viewMatrix * world;
         }
       `,
       fragmentShader: /* glsl */`
         precision highp float;
-        varying vec3 vDir;
+        varying vec3 vWorld;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float sdBox(vec2 p, vec2 b, float r) {
+          vec2 d = abs(p) - b + r;
+          return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+        }
+        float sdSeg(vec2 p, vec2 a, vec2 b) {
+          vec2 pa = p - a;
+          vec2 ba = b - a;
+          float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+          return length(pa - ba * h);
+        }
+        float glow(vec2 p, vec2 c, vec2 r) {
+          vec2 d = (p - c) / r;
+          return exp(-dot(d, d));
+        }
+        vec3 chrome(vec2 p, float h, float warmAmt) {
+          vec3 base = mix(vec3(0.045, 0.075, 0.085), vec3(0.42, 0.56, 0.57), h);
+          return base + vec3(0.58, 0.34, 0.15) * warmAmt * (0.25 + 0.75 * h);
+        }
+
         void main() {
-          vec3 d = normalize(vDir + vec3(0.0, 0.0, 0.0001));
-          float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-          vec3 col = mix(vec3(0.006, 0.012, 0.020), vec3(0.016, 0.030, 0.048), smoothstep(0.02, 0.95, h));
-          float hh = (d.y + 0.04) * 3.0;
-          float horizon = exp(-(hh * hh));
-          col += vec3(0.016, 0.027, 0.040) * horizon;
+          vec2 p = vWorld.xy;
 
-          vec3 dCool = normalize(vec3(-0.78, 0.12, -0.62));
-          float cool = max(dot(d, dCool), 0.0);
-          float coolGlow = pow(cool, 3.2) * 0.26 + pow(cool, 20.0) * 0.085;
-          col += vec3(0.10, 0.34, 0.52) * coolGlow;
+          // 叠铺釉面砖。中等亮度 + 少量变化，让玻璃被擦开时有内容可读。
+          vec2 tileSize = vec2(0.132, 0.264);
+          vec2 q = p / tileSize;
+          vec2 id = floor(q);
+          vec2 f = fract(q);
+          vec2 edge = min(f, 1.0 - f) * tileSize;
+          float grout = smoothstep(0.0022, 0.0075, min(edge.x, edge.y));
+          float rnd = hash21(id + vec2(17.0, 4.0));
+          vec3 tile = mix(vec3(0.034, 0.073, 0.082), vec3(0.073, 0.132, 0.146), rnd);
+          tile *= 0.88 + 0.24 * vnoise(p * 1.6 + 3.7);
+          vec3 col = mix(tile, vec3(0.011, 0.018, 0.020), grout * 0.72);
 
-          vec3 dWarm = normalize(vec3(0.80, 0.08, -0.60));
-          float warm = max(dot(d, dWarm), 0.0);
-          float warmGlow = pow(warm, 4.0) * 0.20 + pow(warm, 18.0) * 0.05;
-          col += vec3(0.50, 0.25, 0.10) * warmGlow;
+          // 釉面：砖边高光和缓慢的湿痕，避免整面墙变成均匀噪点。
+          float bevel = smoothstep(0.020, 0.003, min(edge.x, edge.y));
+          col += tile * bevel * (0.14 + 0.08 * f.y);
+          float streak = vnoise(vec2(p.x * 38.0, p.y * 3.2 + id.y * 2.7));
+          col += vec3(0.014, 0.028, 0.030) * smoothstep(0.78, 0.99, streak) * smoothstep(0.12, 0.55, p.y);
 
-          col *= 0.86 + 0.14 * smoothstep(-0.7, 0.3, d.y);
-          gl_FragColor = vec4(col, 1.0);
+          // 整体的冷色环境与上下明暗。
+          col *= 0.62 + 0.58 * smoothstep(-0.05, 1.30, p.y);
+          col += vec3(0.020, 0.065, 0.082) * glow(p, vec2(-0.78, 0.92), vec2(0.55, 0.62));
+
+          // 右侧暖灯在墙面上的漫反射。
+          vec2 lampPos = vec2(0.86, 0.92);
+          float lampGlow = glow(p, lampPos, vec2(0.44, 0.54));
+          col += vec3(0.56, 0.27, 0.10) * lampGlow * 0.58;
+          col += vec3(0.30, 0.12, 0.045) * glow(p, lampPos, vec2(0.18, 0.22)) * 0.35;
+
+          // 左侧雨窗：冷色玻璃、竖框、横档和几道雨线。
+          float win = smoothstep(-0.985, -0.945, p.x) * (1.0 - smoothstep(-0.735, -0.695, p.x))
+                    * smoothstep(0.42, 0.47, p.y) * (1.0 - smoothstep(1.17, 1.22, p.y));
+          vec3 sky = mix(vec3(0.020, 0.058, 0.085), vec3(0.070, 0.170, 0.225), smoothstep(0.45, 1.20, p.y));
+          float rain = 0.0;
+          for (int i = 0; i < 3; i++) {
+            float fi = float(i);
+            float u = p.x * (31.0 + 11.0 * fi) + p.y * (5.0 + 2.0 * fi) + fi * 9.0;
+            float s = fract(u * 0.19 + fi * 0.31);
+            rain += smoothstep(0.88, 1.0, s) * (0.35 + 0.25 * fi);
+          }
+          sky += vec3(0.30, 0.48, 0.55) * rain * 0.12;
+          float mullion = max(
+            smoothstep(0.010, 0.003, abs(p.x + 0.858)),
+            smoothstep(0.013, 0.004, abs(p.y - 0.86)) + smoothstep(0.013, 0.004, abs(p.y - 1.08))
+          );
+          col = mix(col, sky, win * (1.0 - 0.90 * clamp(mullion, 0.0, 1.0)));
+          col = mix(col, vec3(0.012, 0.018, 0.021), win * clamp(mullion, 0.0, 1.0) * 0.90);
+          float winOuter = smoothstep(-1.030, -1.000, p.x) * (1.0 - smoothstep(-0.680, -0.650, p.x))
+                         * smoothstep(0.395, 0.425, p.y) * (1.0 - smoothstep(1.205, 1.235, p.y));
+          float winFrame = winOuter * max(
+            max(smoothstep(0.024, 0.010, abs(p.x + 1.000)), smoothstep(0.024, 0.010, abs(p.x + 0.680))),
+            max(smoothstep(0.024, 0.010, abs(p.y - 1.220)), smoothstep(0.024, 0.010, abs(p.y - 0.410)))
+          );
+          col = mix(col, vec3(0.008, 0.012, 0.014), clamp(winFrame, 0.0, 1.0) * 0.88);
+
+          // 淋浴立杆与顶喷。位置避开画面正中的角色剪影。
+          float railX = p.x + 0.475;
+          float railD = sdSeg(p, vec2(-0.475, 0.30), vec2(-0.475, 1.10));
+          float railMask = smoothstep(0.0105, 0.0075, railD);
+          float railH = smoothstep(-0.45, 0.55, railX / 0.0105);
+          col = mix(col, chrome(p, clamp(railH, 0.0, 1.0), 0.38), railMask);
+          float headD = length(p - vec2(-0.475, 1.115));
+          col = mix(col, chrome(p, smoothstep(0.042, 0.016, headD), 0.34), smoothstep(0.045, 0.040, headD));
+          col = mix(col, vec3(0.16, 0.22, 0.23), smoothstep(0.010, 0.006, abs(headD - 0.031)) * 0.85);
+          // 右侧置物槽：内侧暗面、暖光、三只瓶子。
+          vec2 sp = p - vec2(0.555, 0.755);
+          float niche = sdBox(sp, vec2(0.185, 0.145), 0.024);
+          float nicheMask = smoothstep(0.006, -0.004, niche);
+          vec3 nicheCol = vec3(0.018, 0.032, 0.036) + vec3(0.16, 0.075, 0.030) * (0.30 + 0.70 * smoothstep(0.12, -0.10, sp.y));
+          col = mix(col, nicheCol, nicheMask);
+          col = mix(col, vec3(0.14, 0.21, 0.22), smoothstep(0.004, -0.002, abs(niche - 0.004)) * 0.55);
+          for (int i = 0; i < 3; i++) {
+            float fi = float(i);
+            float bh = 0.095 + 0.025 * fi;
+            vec2 bc = vec2(-0.108 + 0.101 * fi, -0.092 + bh * 0.5);
+            float body = sdBox(sp - bc, vec2(0.027, bh * 0.5), 0.014);
+            float cap = sdBox(sp - vec2(bc.x, bc.y + bh * 0.5 + 0.012), vec2(0.012, 0.014), 0.005);
+            vec3 bottleCol = i == 0 ? vec3(0.33, 0.28, 0.21) : (i == 1 ? vec3(0.10, 0.22, 0.24) : vec3(0.27, 0.13, 0.18));
+            bottleCol *= 0.72 + 0.38 * smoothstep(-0.027, 0.027, sp.x - bc.x);
+            bottleCol += vec3(0.16, 0.11, 0.05) * smoothstep(-0.01, 0.12, sp.y);
+            col = mix(col, bottleCol, smoothstep(0.006, -0.003, body));
+            col = mix(col, vec3(0.12, 0.15, 0.15), smoothstep(0.004, -0.002, cap));
+          }
+          // 槽沿投下的一条亮边。
+          col += vec3(0.20, 0.24, 0.22) * smoothstep(0.006, 0.001, abs(niche - 0.012)) * 0.18;
+
+          // 右墙竖向壁灯本体。
+          float sconce = sdBox(p - lampPos, vec2(0.026, 0.115), 0.024);
+          float sconceMask = smoothstep(0.010, 0.004, sconce);
+          col = mix(col, vec3(0.84, 0.53, 0.24), sconceMask);
+          col += vec3(0.65, 0.34, 0.12) * glow(p, lampPos, vec2(0.10, 0.18)) * 0.55;
+          col += vec3(0.40, 0.20, 0.07) * glow(p, lampPos, vec2(0.32, 0.40)) * 0.20;
+
+          // 下方深色踢脚与地面边缘。
+          float skirt = smoothstep(0.150, 0.125, p.y);
+          col = mix(col, vec3(0.010, 0.018, 0.021), skirt * 0.85);
+          col += vec3(0.010, 0.020, 0.022) * smoothstep(0.144, 0.136, abs(p.y - 0.142)) * 0.7;
+
+          // 左右轻微压暗，保持角色仍然是画面中最亮的结构。
+          col *= 1.0 - 0.16 * smoothstep(0.62, 1.25, abs(p.x));
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
         }
       `,
     });
     backdrop = new THREE.Mesh(geo, mat);
-    backdrop.name = 'PlaceholderBackdrop';
+    backdrop.name = 'ProceduralShowerBackdrop';
+    backdrop.position.set(0, 0.65, -1.25);
     backdrop.frustumCulled = false;
     backdrop.renderOrder = -100;
-    backdrop.matrixAutoUpdate = false;
+    backdrop.userData.purpose = 'Detailed self-authored night-shower backdrop behind the glass';
     scene.add(backdrop);
   }
 

@@ -8,14 +8,15 @@
 - ANGLE / Direct3D 11，WebGL 2.0
 - 实际渲染设备：`ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)`
 - 未使用 SwiftShader / 软件渲染；未使用系统键鼠注入
-- 测试文件：内部 `_runlogs/glassveil/verify-feiyu-app.mjs` 与 `verify-feiyu-missing.mjs`；角色模型为本地 `assets/character/feiyuke.vrm`（不随仓库分发）
+- 自动测试：`node --test tests/glass-settings.test.mjs`（6 项参数 / 接触阈值断言）
+- 测试文件：内部 `_runlogs/glassveil/verify-feiyu-app.mjs`、`verify-feiyu-missing.mjs` 与 `verify-fix.mjs`；角色模型为本地 `assets/character/feiyuke.vrm`（不随仓库分发）
 
 ## 当前结果
 
 | 场景 | 断言 | 结果 |
 | --- | --- | --- |
 | 主应用初始加载 | `window.__wp.ready === true`；肥鱼 VRM 就绪；署名 `Model: 大肥鱼 打工版 · 木子恶魔` 可见；控制台可见；0 console error / 0 page error / 0 失败请求 | PASS |
-| 控制台状态 | 13 行控件；11 个按钮；场景 / 角色文件输入存在；表达式列表由角色加载后生成 | PASS |
+| 控制台状态 | 14 行控件（含「鼠标擦除范围」）；11 个按钮；场景 / 角色文件输入存在；表达式列表由角色加载后生成 | PASS |
 | 控制台收起 / 重新打开 | 点 `×` 后 `#ui.hidden=true`、右上角「控制台」按钮出现；再点后恢复 | PASS |
 | 场景文件导入 | 用可见文件选择器载入 Suzanne `.glb`：`hasExternalModel=true`，1 mesh / 968 triangles；「恢复默认场景」后 `meshCount=0` | PASS |
 | 角色文件重新导入 | 用「选择 VRM 角色文件」重新载入 `feiyuke.vrm`；角色重新就绪；表情列表 / 署名保留 | PASS |
@@ -23,15 +24,36 @@
 | 暂停 / 继续 | 按钮切换为「继续画面」，再次点击恢复 | PASS |
 | `?ui=0` | 初始隐藏控制台，同时「控制台」按钮可见，可重新打开 | PASS |
 | 缺失角色模型（本地） | 以 `?character=./assets/character/does-not-exist.vrm` 启动：`wp.ready=true`、肥鱼为空、玻璃 / 控制台照常；无 page error、无致命遮罩；仅出现预期的 404 资源错误与提示 | PASS |
-| 公开 Pages 无模型 | `https://xujunjiex.github.io/glassveil/`（仓库不含 VRM）：`wp.ready=true`、控制台可见、13 行控件、状态提示角色未加载；0 page error、仅一次预期的角色模型 404 | PASS |
+| 公开 Pages 无模型（上一轮，13 行版本） | `https://xujunjiex.github.io/glassveil/`（仓库不含 VRM）：`wp.ready=true`、控制台可见、13 行控件、状态提示角色未加载；0 page error、仅一次预期的角色模型 404 | PASS |
 
 硬件的实际渲染器由页面内 `WEBGL_debug_renderer_info` 读取，确认为 NVIDIA GeForce RTX 4060；不是软件渲染。
 
-`?ui=0` 只验证了初始隐藏与「控制台」按钮可见；收起 / 重新打开是在默认页验证的。截图 `docs/preview.jpg` 使用本地肥鱼 VRM，展示控制台与肥鱼角色。
+`?ui=0` 只验证了初始隐藏与「控制台」按钮可见；收起 / 重新打开是在默认页验证的。截图 `docs/preview.jpg` 使用本地肥鱼 VRM，展示控制台与肥鱼角色；本轮已更新为含「鼠标擦除范围」滑块的版本。
+
+## 本轮修复验证（背景 / 真实几何接触 / 鼠标擦除范围）
+
+脚本：`_runlogs/glassveil/verify-fix.mjs`，1440×900，headless Chrome；与上面同一套 GPU 参数。页面内用合成 DOM PointerEvent 完成按压 / 拖动，没有使用宿主鼠标或键盘；验证完成会关闭浏览器并确认无 headless 残留。
+
+| 项目 | 断言 | 结果 |
+| --- | --- | --- |
+| 滑块默认值 | `#ui-strokeRadius`：`value=0.028`、`min=0.01`、`max=0.09`、`step=0.001`、`out=28 mm` | PASS |
+| 滑块联动 | 通过 DOM `input` 改为 0.05：输出 `50 mm`；`wp.config.glass.strokeRadius`、`rainGlass.getInfo().params.strokeRadius`、每帧实际传给 `setStroke` 的 radius 均为 `0.05` | PASS |
+| 鼠标擦除宽度可视化 | `baseFog=1`、隐藏角色 / 接触遮罩，四档 12 / 28 / 50 / 80 mm 的横擦痕宽度递增、内缘清晰，见 `docs/verify-fix-sheet.jpg` 右上 | PASS |
+| 真实几何接触独立于鼠标 | 先将 `setStroke` 强制 inactive，再合成 pointerdown；`state=press`、`handAmt≈1.0`、`bz≈-0.178`；720×450 接触靶中 3247 个强接触像素，BBox `[99,127]–[228,276]`；`contactAttached=true`；无鼠标擦除仍产生遮罩 | PASS |
+| 接触关闭 A/B | 冻结角色姿势后仅移除 contactSource 并回雾：手部附近的擦雾 / 水珠烘干消失，接触区水珠重新出现；见 `docs/verify-fix-sheet.jpg` 右下 | PASS |
+| 背景细节 | 隐藏角色、`baseFog=0` 时可见自写釉面砖墙、雨窗、淋浴杆 / 花洒、置物槽与暖灯；无参考项目背景代码或素材 | PASS |
+| 渲染 / 控制台 | GPU=`ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 ... D3D11)`；0 console error、0 page error；控制台状态读取正常 | PASS |
+| 旧功能回归 | 重跑 `verify-feiyu-app.mjs`：`pass=true`；默认控制台可见；场景导入 Suzanne（1 mesh / 968 triangles）并可恢复；角色文件重载就绪；表情 happy=1；暂停 / 继续；`?ui=0`；0 errors / 0 page errors / 0 failed requests | PASS |
+
+本轮没有验证：
+- 移动端触屏 / 其他浏览器 / 低端 GPU；本轮未重新访问公开 GitHub Pages（上一轮结果仍列在上表）。
+- 角色材质层面的接触着色（皮肤压扁 / 湿润高光 / 写实手臂）。当前肥鱼保持官方 MToon 渲染，接触遮罩只驱动擦雾和接触区水珠烘干；手 / 臂的贴合姿态仍由现有 IK 提供。
+- 接触阈值是玻璃 Z 的几何距离判定，不是物理引擎的碰撞求解；角色网格不产生碰撞反作用力。
+- 接触区水珠烘干只在接触存在时生效；离开后的自然回湿 / 回雾速度沿用现有雾层参数，未单独做长时间统计。
 
 ## 角色防穿模（内部诊断，保留上一轮结果）
 
-当前 `wallpaper-feiyu.js` 的角色骨骼 / 碰撞逻辑沿用上一轮验证过的版本，本批只改了 UI 与入口。上一轮在同一模型上测得：
+角色骨骼 / IK / 碰撞体逻辑沿用上一轮验证过的版本；本轮新增的是接触遮罩渲染，不改骨架、IK 或碰撞体。上一轮在同一模型上测得：
 
 | 项目 | 测法 | 结果 |
 | --- | --- | --- |
@@ -44,7 +66,8 @@
 
 ## 截图
 
-- `docs/preview.jpg`：GlassVeil 主应用 + 完整控制台 + 本地肥鱼角色（控制台文件导入、表情、暂停均已在截图同一版本中测试）
+- `docs/preview.jpg`：GlassVeil 主应用 + 完整控制台 + 本地肥鱼角色；本轮已更新，右上控制台包含「鼠标擦除范围」滑块
+- `docs/verify-fix-sheet.jpg`：本轮 2×2 证据：自写背景、鼠标擦除范围四档、角色几何接触开启 / 关闭同姿势对照
 - `docs/glass-only.jpg`：无角色时的玻璃 / 雨滴 / 擦雾（旧版保留图；当前版本可用 `?ui=0` 得到同样干净画面）
 
 截图中的 VRM 仅用于验证与演示，**未提交到仓库**；保留了模型作者要求的署名。

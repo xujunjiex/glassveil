@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createStageManager } from './stage-loader.js';
 import { createRainGlassPipeline } from './rain-glass.js';
 import { createWallpaperFeiyu, buildRainAudio } from './wallpaper-feiyu.js';
+import { STROKE, clampStrokeRadius, formatStrokeRadius } from './glass-settings.js';
 
 const DEFAULTS = {
   stage: {
@@ -41,6 +42,7 @@ const DEFAULTS = {
     rainSpeed: 1.0,
     refractStrength: 0.045,
     baseFog: 0.55,
+    strokeRadius: STROKE.defaultRadius,
     breathMistStrength: 0.55,
     dofStart: 0.55,
     dofEnd: 2.6,
@@ -136,8 +138,6 @@ let audioNodes = null;
 const parallaxPointer = { x: 0, y: 0 };
 const parallaxCur = { x: 0, y: 0 };
 const camState = { aspect: 1, fov: 28, viewH: 0.68, viewY: 0.65, distance: 1.36 };
-const PALM_TOUCH_RADIUS = 0.075;
-const STROKE_RADIUS = 0.055;
 const strokePointer = { down: false, id: null, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5 };
 
 let uiBuilt = false;
@@ -350,6 +350,11 @@ function applyPropsToConfig(props) {
     const n = toNum(v, cfg.glass.baseFog);
     cfg.glass.baseFog = clamp(n > 1 ? n / 100 : n, 0, 1);
   }
+  v = read('stroke_radius', 'strokeRadius', 'strokeradius');
+  if (v !== undefined) {
+    const n = toNum(v, cfg.glass.strokeRadius);
+    cfg.glass.strokeRadius = clampStrokeRadius(n > 1 ? n / 1000 : n);
+  }
   v = read('breath_mist', 'breathMist', 'breathmist');
   if (v !== undefined) {
     const n = toNum(v, cfg.glass.breathMistStrength);
@@ -419,14 +424,14 @@ async function reloadStage() {
     const result = await wp.stage.loadStage(wp.config.stage);
     if (result) {
       const s = wp.stage.getDebugState();
-      const name = s.hasExternalModel ? (s.modelUrl || '').split('/').pop() : '占位弧幕';
+      const name = s.hasExternalModel ? (s.modelUrl || '').split('/').pop() : '程序化背景';
       setUiStatus(`场景已加载：${name} · ${s.meshCount} mesh / ${s.triangleCount} triangles`);
       return true;
     }
     return false;
   } catch (err) {
-    console.warn('[wallpaper] 场景加载失败，已回退到占位弧幕：', err);
-    setUiStatus('场景加载失败，已保留占位弧幕（详情见控制台）。');
+    console.warn('[wallpaper] 场景加载失败，已回退到程序化背景：', err);
+    setUiStatus('场景加载失败，已保留程序化背景（详情见控制台）。');
     return false;
   }
 }
@@ -441,6 +446,16 @@ async function restoreDefaultScene() {
 function setUiVisible(open) {
   if (uiEl) uiEl.hidden = !open;
   if (uiOpenEl) uiOpenEl.hidden = !!open;
+}
+
+// 角色接触由 VRM 的真实可见几何生成，不再使用单个屏幕掌心圆。
+function bindContactSource(character) {
+  if (!rainGlass) return;
+  if (character && typeof character.renderContactMask === 'function') {
+    rainGlass.setContactSource((target, camera, renderer) => character.renderContactMask(target, camera, renderer));
+  } else {
+    rainGlass.setContactSource(null);
+  }
 }
 
 function refreshExpressionOptions() {
@@ -477,6 +492,7 @@ async function loadCharacter(url, { credit = '', label = '' } = {}) {
   if (feiyu && feiyu.dispose) { try { feiyu.dispose(); } catch (_) { /* noop */ } }
   feiyu = null;
   wp.feiyu = null;
+  bindContactSource(null);
   characterCredit = String(credit || '').trim();
   if (wp.config) {
     wp.config.character.modelUrl = url || null;
@@ -500,6 +516,7 @@ async function loadCharacter(url, { credit = '', label = '' } = {}) {
     }
     feiyu = loaded;
     wp.feiyu = loaded;
+    bindContactSource(loaded);
     refreshRuntime();
     refreshExpressionOptions();
     setUiStatus(`角色已加载：${label || String(url).split('/').pop()}`);
@@ -607,6 +624,7 @@ function setupUi() {
   addRange('rainSpeed', '雨滴速度', 0, 2, 0.05, () => wp.config.glass.rainSpeed, (v) => { wp.config.glass.rainSpeed = v; }, (v) => v.toFixed(2));
   addRange('dofStrength', '背景景深虚化', 0, 1, 0.01, () => wp.config.glass.dofStrength, (v) => { wp.config.glass.dofStrength = v; }, (v) => v.toFixed(2));
   addRange('baseFog', '玻璃薄雾', 0, 1, 0.01, () => wp.config.glass.baseFog, (v) => { wp.config.glass.baseFog = v; }, (v) => v.toFixed(2));
+  addRange('strokeRadius', '鼠标擦除范围', STROKE.minRadius, STROKE.maxRadius, STROKE.step, () => wp.config.glass.strokeRadius, (v) => { wp.config.glass.strokeRadius = v; }, formatStrokeRadius);
   addRange('breathMist', '呼气哈气雾量', 0, 1, 0.01, () => wp.config.glass.breathMistStrength, (v) => { wp.config.glass.breathMistStrength = v; }, (v) => v.toFixed(2));
   addRange('parallax', '视差强度', 0, 2, 0.05, () => view.parallaxScale, (v) => { view.parallaxScale = v; }, (v) => v.toFixed(2));
   addRange('audioVolume', '雨声音量', 0, 1, 0.01, () => wp.config.audio.volume, (v) => { wp.config.audio.volume = v; }, (v) => v.toFixed(2));
@@ -823,14 +841,10 @@ function step(dt) {
       const m = wp.feiyu.getBreathMist();
       wp.rainGlass.setBreathMist(m.x, m.y, m.strength);
     }
-    if (wp.feiyu && wp.feiyu.getPalmScreenPos) {
-      const p = wp.feiyu.getPalmScreenPos();
-      wp.rainGlass.setPalmContact(p.x, p.y, p.strength, PALM_TOUCH_RADIUS);
-    }
     wp.rainGlass.setStroke(
       strokePointer.u0, strokePointer.v0,
       strokePointer.u1, strokePointer.v1,
-      strokePointer.down, STROKE_RADIUS,
+      strokePointer.down, clampStrokeRadius(wp.config.glass.strokeRadius),
     );
     strokePointer.u0 = strokePointer.u1;
     strokePointer.v0 = strokePointer.v1;
@@ -1013,13 +1027,13 @@ async function boot() {
   const stagePromise = stage.loadStage(wp.config.stage).then((res) => {
     if (uiEnabled) {
       const s = stage.getDebugState();
-      const name = s.hasExternalModel ? (s.modelUrl || '').split('/').pop() : '占位弧幕';
+      const name = s.hasExternalModel ? (s.modelUrl || '').split('/').pop() : '程序化背景';
       if (!uiStatusEl || uiStatusEl.hidden) setUiStatus(`场景就绪：${name}`);
     }
     return res;
   }).catch((err) => {
-    console.warn('[wallpaper] 舞台加载失败，已保留占位弧幕：', err);
-    setUiStatus('舞台加载失败，已保留占位弧幕（详情见控制台）。');
+    console.warn('[wallpaper] 舞台加载失败，已保留程序化背景：', err);
+    setUiStatus('舞台加载失败，已保留程序化背景（详情见控制台）。');
     return null;
   });
 
@@ -1037,6 +1051,7 @@ async function boot() {
   if (loadedFeiyu) {
     feiyu = loadedFeiyu;
     wp.feiyu = loadedFeiyu;
+    bindContactSource(loadedFeiyu);
     characterCredit = String(characterCfg.credit || '').trim();
     if (!characterCredit) console.warn('[wallpaper] character.credit 为空；如角色模型许可要求署名，请在 stage-config.json 中填写。');
     if (characterCreditInput) characterCreditInput.value = characterCredit;
