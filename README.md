@@ -181,4 +181,5 @@ node --check codrops-rain.js
 python -m json.tool stage-config.json
 ```
 
-- 2026-12-27 实测（headless Chrome，**ANGLE / Direct3D 11，NVIDIA GeForce RTX 4060**）：GlassVeil 主应用加载成功；肥鱼 VRM 就绪且署名显示；控制台默认可见，13 行控件 / 文件选择 / 表情 / 暂停 / 收起 / 重新打开全部可用；场景文件选择成功载入 Suzanne（1 mesh / 968 triangles）并可恢复默认场景；角色文件重新导入成功；`?ui=0` 初始隐藏并可重新打开；0 console error / 0 page error / 0 失败请求。详细断言与未覆盖项见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。
+- 2026-12-27 本地实测（headless Chrome，**ANGLE / Direct3D 11，NVIDIA GeForce RTX 4060**，带本地 `assets/character/feiyuke.vrm`）：GlassVeil 主应用加载成功；肥鱼 VRM 就绪且署名显示；控制台默认可见，13 行控件 / 文件选择 / 表情 / 暂停 / 收起 / 重新打开全部可用；场景文件选择成功载入 Suzanne（1 mesh / 968 triangles）并可恢复默认场景；角色文件重新导入成功；`?ui=0` 初始隐藏并可重新打开；0 console error / 0 page error / 0 失败请求。
+- 公开仓库**不提交 VRM**：不带本地模型打开 GitHub Pages 时，玻璃、雨与控制台仍就绪，控制台显示「角色未加载」并产生一次预期的模型 404；放入 `assets/character/feiyuke.vrm` 后即可显示肥鱼。详细断言与未覆盖项见 [docs/VERIFICATION.md](./docs/VERIFICATION.md)。

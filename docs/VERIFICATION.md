@@ -22,7 +22,8 @@
 | 手动表情 | 控制台选 `happy` → 播放后 `activeExpr=happy`、`exprWeights.happy=1`；清除按钮调用成功 | PASS |
 | 暂停 / 继续 | 按钮切换为「继续画面」，再次点击恢复 | PASS |
 | `?ui=0` | 初始隐藏控制台，同时「控制台」按钮可见，可重新打开 | PASS |
-| 缺失角色模型 | 以 `?character=./assets/character/does-not-exist.vrm` 启动：`wp.ready=true`、肥鱼为空、玻璃 / 控制台照常；无 page error、无致命遮罩；仅出现预期的 404 资源错误与提示 | PASS |
+| 缺失角色模型（本地） | 以 `?character=./assets/character/does-not-exist.vrm` 启动：`wp.ready=true`、肥鱼为空、玻璃 / 控制台照常；无 page error、无致命遮罩；仅出现预期的 404 资源错误与提示 | PASS |
+| 公开 Pages 无模型 | `https://xujunjiex.github.io/glassveil/`（仓库不含 VRM）：`wp.ready=true`、控制台可见、13 行控件、状态提示角色未加载；0 page error、仅一次预期的角色模型 404 | PASS |
 
 硬件的实际渲染器由页面内 `WEBGL_debug_renderer_info` 读取，确认为 NVIDIA GeForce RTX 4060；不是软件渲染。
 
