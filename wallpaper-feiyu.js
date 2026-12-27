@@ -1,11 +1,18 @@
 // 壁纸级 VRM 角色：直接使用官方 @pixiv/three-vrm MToonMaterial（不替换 shader）。
-// 还原原版交互表情（happy / Taffy smiles / dislike / daze / think）与眨眼；
-// 仅保留 surprise（星星眼震惊）与 ❤️（爱心眼）为显式 API 备用，不自动触发。
+// 交互表情池恢复原 Feiyu 的 neutral / blink / happy / Taffy smiles / relaxed / dislike / daze / think；
+// surprise / surprised（震惊 / 星星眼相关）与 ❤️（爱心眼）保持显式 API，不由擦玻璃自动触发。
 // modelUrl 由 stage-config.json 的 character.modelUrl 传入；不写死任何模型路径。
 import { GLTFLoader, VRMLoaderPlugin, VRMUtils } from './vendor/vrm-runtime.min.js';
 import { CONTACT } from './glass-settings.js';
+import {
+  INTERACTIVE_EXPRESSION_POOL,
+  WIPE_EXPRESSION_SEQUENCE,
+  WIPE_EXPRESSION_INTERVAL,
+  wipeExpressionAt,
+  guardArmTarget,
+} from './character-policy.js';
 
-const ACTIVE_POOL = ['neutral', 'blink', 'happy', 'Taffy smiles', 'dislike', 'daze', 'think'];
+const ACTIVE_POOL = INTERACTIVE_EXPRESSION_POOL;
 const NO_SHADOW_MATERIALS = new Set(['expression', 'I love big fat fish']);
 const NO_EMISSIVE_MATERIALS = new Set(['clothing', 'expression']);
 const REPEAT_MATERIALS = new Set(['I love big fat fish']);
@@ -501,21 +508,29 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     // 未抬手时手仍落在原来的兜口位置，靠下面的小角度手腕内扣把手指藏进袋口，
     // 不再把手和上臂整体往躯干里收，避免袖子附进身体。
     const idle = new THREE.Vector3(S0.x + sign * 0.028, S0.y - 0.158, S0.z + 0.038);
-    // 跟随鼠标追随手掌位置；脸部正中央附近留出 MIN_CLEAR_X，避免遮挡五官。
-    let hx = st.hand[side].x;
-    const hy = st.hand[side].y - 0.028;
-    const faceShield = smoothstep(0.46, 0.56, hy + 0.035) * (1.0 - smoothstep(0.80, 0.90, hy + 0.035));
-    const relX = (hx - st.bx) * sign;
-    const minClearX = mix(0.02, MIN_CLEAR_X, faceShield * smoothstep(0.05, 0.65, amt));
-    if (relX < minClearX) hx = st.bx + sign * minClearX;
+    // 跟随鼠标追随手掌位置；脸部 / 头顶区域留出 MIN_CLEAR_X，并把目标限制在
+    // 短臂能在玻璃平面实际够到的高度，避免鼠标在顶部时手臂被拉到脸正中。
+    const maxReach = (l1 + l2) * 0.985;
+    const guarded = guardArmTarget({
+      targetX: st.hand[side].x,
+      targetY: st.hand[side].y - 0.028,
+      bodyX: st.bx,
+      sideSign: sign,
+      shoulderX: S0.x,
+      shoulderY: S0.y,
+      shoulderZ: S0.z,
+      maxReach,
+      armAmount: amt,
+      glassZ: -0.015,
+      minClearX: MIN_CLEAR_X,
+    });
     const active = new THREE.Vector3(
-      clamp(hx, rect.x + 0.05, rect.x + rect.w - 0.05),
-      clamp(hy, rect.y + 0.05, rect.y + rect.h - 0.045),
+      clamp(guarded.x, rect.x + 0.05, rect.x + rect.w - 0.05),
+      clamp(guarded.y, rect.y + 0.05, rect.y + rect.h - 0.045),
       -0.015,
     );
     const target = idle.clone().lerp(active, amt);
 
-    const maxReach = (l1 + l2) * 0.985;
     const delta = target.clone().sub(S0);
     const len = delta.length();
     if (len > maxReach) target.copy(S0).addScaledVector(delta, maxReach / len);
@@ -657,6 +672,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     side: 'l',
     hold: 0,
     nearT: 0,
+    wipeExprT: 0,
     dislikeT: 0,
     dislikeAmt: 0,
     dislikeSide: 1,
@@ -726,7 +742,8 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     }
 
     // 离散整权切换（1.0 或 0.0），避免 happy/dislike 半权重混合出现半闭眼或双眉重影；
-    // surprise（星星眼震惊）与 ❤️（爱心眼）绝不由自动逻辑触发，仅可通过 overrides 显式写入。
+    // 自动轮换只使用 ACTIVE_POOL；surprise / surprised（震惊 / 星星眼相关）、❤️（爱心眼）等
+    // 模型环境表达式留在 RESERVED_POOL，仅可通过 overrides 显式写入。
     let reservedApplied = 0;
     for (const [name, ov] of overrides) if (!ACTIVE_POOL.includes(name)) reservedApplied += ov.current || 0;
     const blinkScale = 1 - 0.30 * clamp(reservedApplied, 0, 1);
@@ -807,6 +824,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     if (downRising) {
       st.side = (pointerWorld.x - st.bx) < 0 ? 'r' : 'l';
       st.hand[st.side].set(pointerWorld.x, pointerWorld.y);
+      st.wipeExprT = 0;
       pointer.speed = 0;
       st.ptrSpeed = 0;
       // 连续戳头 3 次（4 秒窗口内）触发 dislike 嫌弃撇头（不触发 surprise 震惊）。
@@ -838,10 +856,14 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     st.leanRaw = approach(st.leanRaw, leanT, dt / (leanT > st.leanRaw ? LEAN_IN : LEAN_OUT));
     st.lean = smooth01(st.leanRaw);
 
-    // 近距离停留计时（驱动 happy → Taffy smiles）；不进 ❤️。
+    // 近距离停留计时保留作调试信息；擦玻璃表情改由 wipeExprT 的互动轮换驱动。
     const near = pointer.down && leanT > 0 && st.dislikeT <= 0;
     if (near) st.nearT += dt;
     else st.nearT = Math.max(0, st.nearT - dt * 2.2);
+
+    // 擦玻璃表情时钟：按下即开始计时，松开归零；轮换只由 character-policy 决定。
+    if (pointer.down) st.wipeExprT = Math.min(999, st.wipeExprT + dt);
+    else st.wipeExprT = 0;
 
     // 待机 6–11 秒随机切 daze / think 2–3 秒；交互时暂停并归零。
     const busyIdle = pointer.down || st.lean > 0.06 || st.dislikeT > 0;
@@ -912,12 +934,12 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
         ? (st.lean > 0.5 ? 'press' : st.hold > 0.05 ? 'hold' : 'reach')
         : (pointer.hover ? 'hover' : 'idle');
 
-    // 自动表情状态机（排除 surprise 与 ❤️）：dislike → Taffy smiles → happy → idleExpr → neutral
+    // 擦玻璃 / 按压时轮换恢复后的互动表情（happy → Taffy → relaxed → think → daze → dislike），
+    // 排除 surprise / surprised / ❤️；手动覆盖由 applyExpressions 优先处理。
     let autoExpr = 'neutral';
     if (st.dislikeT > 0) autoExpr = 'dislike';
-    else if (pointer.down && st.nearT > 1.8) autoExpr = 'Taffy smiles';
-    else if (pointer.down && (st.nearT > 0.01 || st.hold > HOLD_DELAY * 0.75 || st.lean > 0.25)) autoExpr = 'happy';
-    else if (!pointer.down && st.idleExpr) autoExpr = st.idleExpr;
+    else if (pointer.down) autoExpr = wipeExpressionAt(st.wipeExprT);
+    else if (st.idleExpr) autoExpr = st.idleExpr;
 
     // 视线目标：悬停/按住看指尖，否则看镜头（加极轻微呼吸漂移，避免呆滞）。
     const tracking = pointer.hover || pointer.down;
@@ -1048,6 +1070,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
       lean: st.lean,
       hold: st.hold,
       nearT: st.nearT,
+      wipeExprT: st.wipeExprT,
       dislikeT: st.dislikeT,
       ptrSpeed: st.ptrSpeed,
       palmUv: { x: st.palmUv.x, y: st.palmUv.y },
@@ -1080,6 +1103,7 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     st.downPrev = false;
     st.hold = 0;
     st.nearT = 0;
+    st.wipeExprT = 0;
     st.dislikeT = 0;
     st.pokes.length = 0;
     st.idleExpr = null;
@@ -1146,7 +1170,12 @@ export async function createWallpaperFeiyu({ THREE, scene, root, cam, renderer, 
     restPose: humanoid.normalizedRestPose || null,
     springCount: springGroups || springAll.length,
     springJoints: springAll.length,
-    constants: Object.freeze({ HOLD_DELAY, IDLE_Z, HAND_Z, PRESS_Z, MIN_CLEAR_X, HAND_SPEED, FOLLOW_SPEED, ACTIVE_POOL: ACTIVE_POOL.slice() }),
+    constants: Object.freeze({
+      HOLD_DELAY, IDLE_Z, HAND_Z, PRESS_Z, MIN_CLEAR_X, HAND_SPEED, FOLLOW_SPEED,
+      ACTIVE_POOL: ACTIVE_POOL.slice(),
+      WIPE_EXPRESSION_SEQUENCE: WIPE_EXPRESSION_SEQUENCE.slice(),
+      WIPE_EXPRESSION_INTERVAL,
+    }),
   };
 }
 
